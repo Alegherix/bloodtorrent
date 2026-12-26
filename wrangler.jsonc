@@ -1,0 +1,13 @@
+{
+  "name": "bloodtorrent",
+  "compatibility_date": "2026-12-26",
+  "assets": {
+    "directory": "./site",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
+  "routes": [
+    { "pattern": "bloodtorrent.com", "custom_domain": true },
+    { "pattern": "www.bloodtorrent.com", "custom_domain": true }
+  ]
+}
