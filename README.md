@@ -1,10 +1,10 @@
 # BloodTorrent
 
-**Drop a magnet. Watch instantly.**
+**Drop a magnet. Stream or download.**
 
 [bloodtorrent.com](https://bloodtorrent.com)
 
-Native BitTorrent video streamer, zero-copy Chromecast player, interactive TUI, CLI, MCP server, and pure-Blood Metal GPU macOS app written from scratch in [Blood](https://blood-lang.org) (`v0.0.23`).
+Native BitTorrent client, instant video & audio streamer, zero-copy Chromecast / TV player, interactive TUI, CLI, single-tool MCP server, and pure-Blood Metal GPU macOS app written from scratch in [Blood](https://blood-lang.org) (`v0.0.23`).
 
 **Zero open network ports at idle. Zero Swift. Zero Electron. Zero WebView.**
 
@@ -16,9 +16,10 @@ Native BitTorrent video streamer, zero-copy Chromecast player, interactive TUI, 
 - **Native Chromecast / Google TV casting (`cast.blood` + `cast_tls.c`):**
   - Passive mDNS device discovery via macOS `mDNSResponder` (`_googlecast._tcp`, zero probe packets sent to idle or busy TVs).
   - Native CastV2 Protobuf framing over Apple `Network.framework` TLS (no `pychromecast`, no OpenSSL).
-  - Smart `ffprobe` inspection: zero-copy streaming for compatible MP4s, lossless video copy (`-c:v copy` with `-tag:v hvc1` for 10-bit HEVC) + `256k` stereo AAC + `faststart` for MKV / 5.1 audio, live fMP4 proxy for downloading torrents, automatic embedded + sidecar `.srt`/`.vtt` WebVTT subtitles, and per-file resume timestamp memory.
+  - Smart `ffprobe` inspection: zero-copy streaming for compatible MP4s and lossless audio (`FLAC`, `MP3`, `M4A`, `WAV`), instant-start HLS Event (`-c:v copy` with `-tag:v hvc1` for 10-bit HEVC) + Apple hardware `aac_at` (`256k` stereo) for MKV / 5.1 audio and live downloading torrents, automatic embedded + sidecar `.srt`/`.vtt` WebVTT subtitles, and per-file resume timestamp memory.
+- **Automatic content-type detection (`metainfo.blood` + `catalog.blood`):** detects `video`, `audio`, `book` (`EPUB`, `PDF`, `MOBI`, `AZW3`, `DJVU`), `comic` (`CBZ`, `CBR`, multi-image), and `files` (`ISO`, `DMG`, `ZIP`, archives), routing each to the right native macOS action (player, Cast TV, Books/Preview, or Finder).
 - **Interactive terminal UI (`tui.blood`):** run `bt` (or `bloodtorrent`) for a flicker-free 24-bit truecolor terminal dashboard with live telemetry, LAN TV status, and 1-key controls.
-- **16 MCP tools** (`bloodtorrent mcp` over stdio -> Unix socket), including `torr_cast_devices`, `torr_cast`, and `torr_cast_control`.
+- **Single unified MCP tool (`bloodtorrent`)** over stdio -> Unix socket (`bloodtorrent mcp`), dispatching `add`, `stream`, `list`, `status`, `open`, `pause`, `resume`, `recheck`, `remove`, `library`, `devices`, `cast`, `cast_status`, `cast_control`, `diagnose`, and `config` through one compact schema.
 
 ## Benchmarks (M5 Max, 4-client head-to-head)
 

@@ -65,7 +65,8 @@ pub struct CastSession {
     pub subtitles: Vec<SubTrack>
     pub active_subtitle: Option<u32>
     pub token: str
-    pub media_file_path: str    // non-empty for direct compatible MP4 (served via zero-copy sendfile)
+    pub media_file_path: str    // non-empty for direct compatible MP4 or audio (served via zero-copy sendfile)
+    pub media_content_type: str // MIME type for media_file_path (e.g. video/mp4, audio/flac, audio/mpeg)
     pub hls_dir: str            // non-empty for instant-start HLS Event (.m3u8 + .ts/.m4s segments)
     pub hls_fmp4: bool          // true for 10-bit HEVC fMP4 HLS, false for MPEG-TS HLS
     pub ffmpeg_pid: i32         // background HLS ffmpeg process group leader PID (>0 while active)
@@ -95,6 +96,7 @@ pub fn CastSession.empty(cast_port: u16) -> CastSession {
         active_subtitle: .None,
         token: "",
         media_file_path: "",
+        media_content_type: "video/mp4",
         hls_dir: "",
         hls_fmp4: false,
         ffmpeg_pid: 0i32,
@@ -452,9 +454,19 @@ pub fn cast_load_media(
         if !cast_send(h, "receiver-0", NS_RECV, "{\"type\":\"LAUNCH\",\"appId\":\"CC1AD845\",\"requestId\":2}") {
             return .Err("could not launch Default Media Receiver")
         }
-        let deadline = std.perf.now_ns() + 12_000_000_000u64
+        let deadline = std.perf.now_ns() + 14_000_000_000u64
         while std.perf.now_ns() < deadline {
-            let .Some(msg) = cast_recv(h, 3000i32) else { break }
+            let now = std.perf.now_ns()
+            if now >= deadline { break }
+            let rem_ms = ((deadline - now) / 1_000_000u64).to_i32()
+            if rem_ms <= 0i32 { break }
+            let .Some(msg) = cast_recv(h, rem_ms) else { break }
+            let raw_m: [u8] = msg.payload
+            let mt = json_field_str(raw_m, "type") ?? ""
+            if mt == "LAUNCH_ERROR" {
+                let reason = json_field_str(raw_m, "reason") ?? "LAUNCH_ERROR"
+                return .Err("TV rejected Default Media Receiver ($reason)")
+            }
             if parse_receiver_status(msg.payload) is .Some(ri) {
                 if ri.app_id == DEFAULT_APP_ID && !ri.transport_id.is_empty() {
                     recv_info_opt = .Some(move ri)
@@ -518,10 +530,14 @@ pub fn cast_load_media(
         return .Err("could not send LOAD command to Chromecast")
     }
 
-    let deadline = std.perf.now_ns() + 15_000_000_000u64
+    let deadline = std.perf.now_ns() + 18_000_000_000u64
     let mstat_opt: Option<MediaStatusInfo> = .None
     while std.perf.now_ns() < deadline {
-        let .Some(msg) = cast_recv(h, 4000i32) else { break }
+        let now = std.perf.now_ns()
+        if now >= deadline { break }
+        let rem_ms = ((deadline - now) / 1_000_000u64).to_i32()
+        if rem_ms <= 0i32 { break }
+        let .Some(msg) = cast_recv(h, rem_ms) else { break }
         let raw_p: [u8] = msg.payload
         let mtype = json_field_str(raw_p, "type") ?? ""
         if mtype == "LOAD_FAILED" {
@@ -683,13 +699,26 @@ pub fn cast_remote_control(
     if !cast_send(h, ri.transport_id, NS_MEDIA, cmd_json) {
         return .Some((move ri, move ms_opt))
     }
+    let latest_ms = ms_opt
     for _ in 0u64..6u64 {
         let .Some(msg) = cast_recv(h, 2000i32) else { break }
         if parse_media_status(msg.payload) is .Some(ms2) {
-            return .Some((move ri, .Some(move ms2)))
+            let raw_p: [u8] = msg.payload
+            let rid = json_field_i64(raw_p, "requestId") ?? 0i64
+            let state_matches = if action == "pause" {
+                ms2.player_state == "PAUSED"
+            } else if action == "resume" || action == "play" {
+                ms2.player_state == "PLAYING" || ms2.player_state == "BUFFERING"
+            } else {
+                rid == 14i64
+            }
+            latest_ms = .Some(ms2.clone())
+            if rid == 14i64 || state_matches {
+                return .Some((move ri, .Some(move ms2)))
+            }
         }
     }
-    .Some((move ri, move ms_opt))
+    .Some((move ri, move latest_ms))
 }
 
 // ============================================================================
@@ -800,7 +829,10 @@ pub fn probe_media_file(ffprobe_path: str, path: str) -> MediaProbe needs { std.
             let ctype = try { s.field("codec_type")?.as_str()? } catch { _ => "" }
             let cname = try { s.field("codec_name")?.as_str()? } catch { _ => "" }
             if ctype == "video" && vcodec.is_empty() {
-                vcodec = move cname
+                // Skip embedded album art streams (mjpeg/png/bmp) inside audio files (FLAC/MP3/M4A)!
+                if cname != "mjpeg" && cname != "png" && cname != "bmp" && cname != "gif" {
+                    vcodec = move cname
+                }
             } else if ctype == "audio" && acodec.is_empty() {
                 acodec = move cname
                 ach = (try { s.field("channels")?.as_u64()? } catch { _ => 2u64 }).to_u32()
@@ -831,6 +863,7 @@ pub fn probe_media_file(ffprobe_path: str, path: str) -> MediaProbe needs { std.
 
 pub struct PreparedCastMedia {
     pub media_file_path: str
+    pub media_content_type: str
     pub hls_dir: str
     pub hls_fmp4: bool
     pub hls_cleanup_dir: str
@@ -1028,7 +1061,118 @@ pub fn prepare_cast_media(
         }
     }
 
-    // 2. Direct zero-copy MP4 fast path for compatible finished MP4 files!
+    // 2. Direct zero-copy fast path for finished audio files (FLAC, MP3, M4A, WAV, OGG) and compatible MP4!
+    let is_audio_only = torr.metainfo.is_audio_ext(low) || (probe.video_codec.is_empty() && !probe.audio_codec.is_empty())
+    if is_audio_only {
+        if is_finished {
+            let _ = try { std.sys.Fs.remove_tree(hls_dir)?; true } catch { _ => false }
+            return .Ok(PreparedCastMedia {
+                media_file_path: input_target.clone(),
+                media_content_type: torr.metainfo.mime_of(low),
+                hls_dir: "",
+                hls_fmp4: false,
+                hls_cleanup_dir: "",
+                ffmpeg_pid: 0i32,
+                remuxed: false,
+                video_codec: if probe.audio_codec.is_empty() { "audio" } else { probe.audio_codec },
+                duration_secs: probe.duration_secs,
+                subtitles: [],
+            })
+        }
+        // Live downloading audio: stream as audio-only stereo AAC HLS Event
+        let .Some(ff) = ffmpeg_opt else {
+            let _ = try { std.sys.Fs.remove_tree(hls_dir)?; true } catch { _ => false }
+            return .Err("ffmpeg is required to cast a downloading audio stream")
+        }
+        let caps = probe_ffmpeg_caps(ff)
+        let m3u8_path = std.path.join(hls_dir, "stream.m3u8")
+        let args: Vec<str> = ["-y", "-v", "error", "-nostdin"]
+        if input_target.starts_with("http://") {
+            args.push("-reconnect"); args.push("1")
+            args.push("-reconnect_streamed"); args.push("1")
+            args.push("-reconnect_delay_max"); args.push("2")
+        }
+        args.push("-i"); args.push(input_target.clone())
+        args.push("-vn"); args.push("-sn"); args.push("-dn")
+        args.push("-map"); args.push("0:a:0")
+        if caps.has_aac_at {
+            args.push("-c:a"); args.push("aac_at")
+        } else {
+            args.push("-c:a"); args.push("aac")
+        }
+        args.push("-ac"); args.push("2")
+        args.push("-b:a"); args.push("256k")
+        args.push("-f"); args.push("hls")
+        args.push("-hls_time"); args.push("4")
+        args.push("-hls_list_size"); args.push("0")
+        args.push("-hls_playlist_type"); args.push("event")
+        args.push("-hls_flags"); args.push("independent_segments+temp_file")
+        args.push("-hls_segment_type"); args.push("mpegts")
+        args.push("-hls_segment_filename"); args.push(std.path.join(hls_dir, "seg_%05d.ts"))
+        args.push(m3u8_path.clone())
+
+        let cmd = std.sys.Command {
+            program: ff.clone(),
+            args: move args,
+            cwd: "",
+            stdout: std.sys.Stream.Null,
+            stderr: std.sys.Stream.Null,
+            timeout_ns: 0u64,
+        }
+        let opts = std.sys.SpawnOptions {
+            stdin: std.sys.StdinMode.Null,
+            stdout: std.sys.Stream.Null,
+            stderr: std.sys.Stream.Null,
+            own_group: true,
+            reset_sigpipe: true,
+            detached: true,
+        }
+        let child = try { std.sys.spawn_io(cmd, opts)? } catch {
+            _ => {
+                let _ = try { std.sys.Fs.remove_tree(hls_dir)?; true } catch { _ => false }
+                return .Err("failed to launch ffmpeg audio HLS streamer")
+            },
+        }
+        let ff_pid: i32 = match std.sys.IoChild.detach(move child) {
+            .Ok(p) => p.to_i32(),
+            .Err(err) => {
+                let std.sys.IoDetachError { child: ch, error: _ } = move err
+                std.sys.IoChild.abort(move ch)
+                let _ = try { std.sys.Fs.remove_tree(hls_dir)?; true } catch { _ => false }
+                return .Err("failed to detach ffmpeg audio HLS streamer")
+            },
+        }
+        let start_ns = std.perf.now_ns()
+        let ready = false
+        while std.perf.now_ns() - start_ns < 15_000_000_000u64 {
+            let (seg_cnt, _, ended) = inspect_m3u8(m3u8_path)
+            if seg_cnt >= 2u64 || (seg_cnt >= 1u64 && ended) { ready = true; break }
+            if torr.sys.OsExt.cast_pid_alive(ff_pid) == 0i32 {
+                let (s2, _, _) = inspect_m3u8(m3u8_path)
+                ready = s2 >= 1u64
+                break
+            }
+            std.time.sleep(std.time.millis(80i64))
+        }
+        if !ready {
+            torr.sys.OsExt.cast_kill_pgroup(ff_pid)
+            let _ = try { std.sys.Fs.remove_tree(hls_dir)?; true } catch { _ => false }
+            return .Err("audio stream did not buffer in time")
+        }
+        return .Ok(PreparedCastMedia {
+            media_file_path: "",
+            media_content_type: "application/x-mpegurl",
+            hls_dir: hls_dir.clone(),
+            hls_fmp4: false,
+            hls_cleanup_dir: move hls_dir,
+            ffmpeg_pid: ff_pid,
+            remuxed: true,
+            video_codec: if probe.audio_codec.is_empty() { "audio" } else { probe.audio_codec },
+            duration_secs: probe.duration_secs,
+            subtitles: [],
+        })
+    }
+
     if is_finished && is_mp4 && v_ok && a_ok {
         let cleanup_dir = if subs.is_empty() {
             let _ = try { std.sys.Fs.remove_tree(hls_dir)?; true } catch { _ => false }
@@ -1038,6 +1182,7 @@ pub fn prepare_cast_media(
         }
         return .Ok(PreparedCastMedia {
             media_file_path: input_target.clone(),
+            media_content_type: "video/mp4",
             hls_dir: "",
             hls_fmp4: false,
             hls_cleanup_dir: move cleanup_dir,
@@ -1054,6 +1199,7 @@ pub fn prepare_cast_media(
         if is_finished && is_mp4 {
             return .Ok(PreparedCastMedia {
                 media_file_path: input_target.clone(),
+                media_content_type: "video/mp4",
                 hls_dir: "",
                 hls_fmp4: false,
                 hls_cleanup_dir: hls_dir,
@@ -1193,6 +1339,7 @@ pub fn prepare_cast_media(
 
     .Ok(PreparedCastMedia {
         media_file_path: "",
+        media_content_type: "application/x-mpegurl",
         hls_dir: hls_dir.clone(),
         hls_fmp4: use_fmp4,
         hls_cleanup_dir: move hls_dir,
@@ -1478,10 +1625,11 @@ priv fn serve_cast_conn(
             }
         }
 
-        // Direct compatible MP4 (`/cast/<token>/media.mp4`)
-        if asset == "media.mp4" {
+        // Direct compatible MP4 or direct audio (`/cast/<token>/media.mp4` or `/cast/<token>/media`)
+        if asset == "media.mp4" || asset == "media" {
             if !sess.media_file_path.is_empty() {
-                if !serve_cast_file(cfd, sess.media_file_path, "video/mp4", "no-cache", req.method, req.headers.lookup("range"), want_close) { break }
+                let ctype = if sess.media_content_type.is_empty() { "video/mp4" } else { sess.media_content_type }
+                if !serve_cast_file(cfd, sess.media_file_path, ctype, "no-cache", req.method, req.headers.lookup("range"), want_close) { break }
                 continue
             } else if !sess.proxy_path.is_empty() {
                 let hp = torr.sys.parse_host_port(local_api_bind, 7878u16) ?? torr.sys.HostPort { host: "127.0.0.1", port: 7878u16 }

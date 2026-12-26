@@ -156,10 +156,75 @@ pub fn Metainfo.zero_padding(m: Metainfo, piece: u32, mut buf: [u8]) {
     }
 }
 
-/// Find the largest video file index, or largest non-padding file if no video exists.
+/// Classify content kind from per-category byte weights and image count.
+pub fn classify_content_weights(
+    vid_b: u64,
+    aud_b: u64,
+    book_b: u64,
+    comic_b: u64,
+    img_b: u64,
+    img_cnt: u64,
+    total_b: u64,
+) -> str {
+    if total_b == 0u64 { return "files" }
+    if vid_b > 0u64 && vid_b >= aud_b && vid_b >= book_b && vid_b >= comic_b && vid_b >= img_b && vid_b * 4u64 >= total_b {
+        return "video"
+    }
+    if aud_b > 0u64 && aud_b >= book_b && aud_b >= comic_b && aud_b >= img_b && aud_b * 4u64 >= total_b {
+        return "audio"
+    }
+    if comic_b > 0u64 && comic_b >= book_b {
+        return "comic"
+    }
+    if img_cnt >= 5u64 && img_b >= book_b && img_b * 3u64 >= total_b {
+        return "comic"
+    }
+    if book_b > 0u64 && book_b * 4u64 >= total_b {
+        return "book"
+    }
+    if vid_b > 0u64 { return "video" }
+    if aud_b > 0u64 { return "audio" }
+    if comic_b > 0u64 { return "comic" }
+    if book_b > 0u64 { return "book" }
+    "files"
+}
+
+/// Detect the primary content type of a torrent (`video`, `audio`, `book`, `comic`, `files`).
+pub fn Metainfo.content_kind(m: Metainfo) -> str {
+    let vid_b: u64 = 0u64
+    let aud_b: u64 = 0u64
+    let book_b: u64 = 0u64
+    let comic_b: u64 = 0u64
+    let img_b: u64 = 0u64
+    let img_cnt: u64 = 0u64
+    let total_b: u64 = 0u64
+    for i in 0u64..m.files.len() {
+        if m.files[i].padding { continue }
+        let sz = m.files[i].size
+        let nm = m.files[i].name
+        total_b += sz
+        if is_video_ext(nm) { vid_b += sz }
+        else if is_audio_ext(nm) { aud_b += sz }
+        else if is_comic_ext(nm) { comic_b += sz }
+        else if is_book_ext(nm) { book_b += sz }
+        else if is_image_ext(nm) { img_b += sz; img_cnt += 1u64 }
+    }
+    classify_content_weights(vid_b, aud_b, book_b, comic_b, img_b, img_cnt, total_b)
+}
+
+/// Find the primary file index according to detected content kind:
+/// - `video`: largest video file
+/// - `audio`: first audio track (natural album order)
+/// - `book`: largest ebook / PDF file
+/// - `comic`: first comic archive (`.cbz`/`.cbr`), else first image
+/// - `files`: largest non-padding file
 pub fn Metainfo.main_file(m: Metainfo) -> Option<u64> {
-    let best_vid: Option<u64> = .None
-    let best_vid_sz: u64 = 0u64
+    let kind = m.content_kind()
+    let best_match: Option<u64> = .None
+    let best_match_sz: u64 = 0u64
+    let first_audio: Option<u64> = .None
+    let first_comic: Option<u64> = .None
+    let first_img: Option<u64> = .None
     let best_any: Option<u64> = .None
     let best_any_sz: u64 = 0u64
     for i in 0u64..m.files.len() {
@@ -167,17 +232,30 @@ pub fn Metainfo.main_file(m: Metainfo) -> Option<u64> {
             continue
         }
         let sz = m.files[i].size
-        let vid = is_video_ext(m.files[i].name)
-        if vid && (best_vid.is_none() || sz > best_vid_sz) {
-            best_vid = .Some(i)
-            best_vid_sz = sz
+        let nm = m.files[i].name
+        if kind == "video" && is_video_ext(nm) && (best_match.is_none() || sz > best_match_sz) {
+            best_match = .Some(i)
+            best_match_sz = sz
+        } else if kind == "audio" && is_audio_ext(nm) && first_audio.is_none() {
+            first_audio = .Some(i)
+        } else if kind == "book" && is_book_ext(nm) && (best_match.is_none() || sz > best_match_sz) {
+            best_match = .Some(i)
+            best_match_sz = sz
+        } else if kind == "comic" {
+            if is_comic_ext(nm) && first_comic.is_none() { first_comic = .Some(i) }
+            else if is_image_ext(nm) && first_img.is_none() { first_img = .Some(i) }
         }
         if best_any.is_none() || sz > best_any_sz {
             best_any = .Some(i)
             best_any_sz = sz
         }
     }
-    if best_vid.is_some() { best_vid } else { best_any }
+    if kind == "audio" && first_audio.is_some() { return first_audio }
+    if kind == "comic" {
+        if first_comic.is_some() { return first_comic }
+        if first_img.is_some() { return first_img }
+    }
+    if best_match.is_some() { best_match } else { best_any }
 }
 
 pub fn is_video_ext(name: str) -> bool {
@@ -185,13 +263,77 @@ pub fn is_video_ext(name: str) -> bool {
     low.ends_with(".mp4") || low.ends_with(".mkv") || low.ends_with(".webm")
         || low.ends_with(".mov") || low.ends_with(".m4v") || low.ends_with(".avi")
         || low.ends_with(".ts") || low.ends_with(".m2ts") || low.ends_with(".ogv")
+        || low.ends_with(".wmv") || low.ends_with(".flv") || low.ends_with(".mpg")
+        || low.ends_with(".mpeg")
 }
 
 pub fn is_audio_ext(name: str) -> bool {
     let low = torr.sys.ascii_lower(name)
     low.ends_with(".mp3") || low.ends_with(".flac") || low.ends_with(".aac")
-        || low.ends_with(".m4a") || low.ends_with(".ogg") || low.ends_with(".opus")
-        || low.ends_with(".wav")
+        || low.ends_with(".m4a") || low.ends_with(".m4b") || low.ends_with(".ogg")
+        || low.ends_with(".opus") || low.ends_with(".wav") || low.ends_with(".aiff")
+        || low.ends_with(".aif") || low.ends_with(".alac") || low.ends_with(".wma")
+}
+
+pub fn is_book_ext(name: str) -> bool {
+    let low = torr.sys.ascii_lower(name)
+    low.ends_with(".epub") || low.ends_with(".pdf") || low.ends_with(".mobi")
+        || low.ends_with(".azw") || low.ends_with(".azw3") || low.ends_with(".djvu")
+        || low.ends_with(".fb2") || low.ends_with(".lit") || low.ends_with(".ibooks")
+}
+
+pub fn is_comic_ext(name: str) -> bool {
+    let low = torr.sys.ascii_lower(name)
+    low.ends_with(".cbz") || low.ends_with(".cbr") || low.ends_with(".cb7")
+        || low.ends_with(".cbt")
+}
+
+pub fn is_image_ext(name: str) -> bool {
+    let low = torr.sys.ascii_lower(name)
+    low.ends_with(".jpg") || low.ends_with(".jpeg") || low.ends_with(".png")
+        || low.ends_with(".webp") || low.ends_with(".gif") || low.ends_with(".bmp")
+        || low.ends_with(".tif") || low.ends_with(".tiff") || low.ends_with(".avif")
+        || low.ends_with(".heic")
+}
+
+pub fn format_label_of(name: str, kind: str) -> str {
+    let raw: [u8] = name
+    let dot: u64 = raw.len()
+    let i: u64 = raw.len()
+    while i > 0u64 {
+        i -= 1u64
+        if raw[i] == '.' {
+            dot = i
+            break
+        }
+        if raw[i] == '/' || raw[i] == '\\' {
+            break
+        }
+    }
+    if dot < raw.len() && dot + 1u64 < raw.len() {
+        let ext_len = raw.len() - dot - 1u64
+        if ext_len >= 2u64 && ext_len <= 5u64 {
+            let out = std.bytes.Bytes.with_capacity(ext_len)
+            let ok = true
+            for k in (dot + 1u64)..raw.len() {
+                let b = raw[k]
+                if b >= 'a' && b <= 'z' { out.push_byte(b - 32u8) }
+                else if (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') { out.push_byte(b) }
+                else { ok = false; break }
+            }
+            if ok {
+                let s = std.bytes.Bytes.into_str_lossy(move out)
+                if s == "JPEG" { return "JPG" }
+                return s
+            }
+        }
+    }
+    if kind == "video" { "VIDEO" }
+    else if kind == "audio" { "AUDIO" }
+    else if kind == "book" { "BOOK" }
+    else if kind == "comic" { "COMIC" }
+    else if kind == "resolving" { "" }
+    else { "FILES" }
 }
 
 pub fn mime_of(name: str) -> str {
@@ -204,9 +346,18 @@ pub fn mime_of(name: str) -> str {
     else if low.ends_with(".ts") || low.ends_with(".m2ts") { "video/mp2t" }
     else if low.ends_with(".mp3") { "audio/mpeg" }
     else if low.ends_with(".flac") { "audio/flac" }
-    else if low.ends_with(".aac") || low.ends_with(".m4a") { "audio/mp4" }
+    else if low.ends_with(".aac") || low.ends_with(".m4a") || low.ends_with(".m4b") { "audio/mp4" }
     else if low.ends_with(".ogg") || low.ends_with(".opus") { "audio/ogg" }
     else if low.ends_with(".wav") { "audio/wav" }
+    else if low.ends_with(".aiff") || low.ends_with(".aif") { "audio/aiff" }
+    else if low.ends_with(".epub") { "application/epub+zip" }
+    else if low.ends_with(".pdf") { "application/pdf" }
+    else if low.ends_with(".cbz") { "application/vnd.comicbook+zip" }
+    else if low.ends_with(".cbr") { "application/vnd.comicbook-rar" }
+    else if low.ends_with(".jpg") || low.ends_with(".jpeg") { "image/jpeg" }
+    else if low.ends_with(".png") { "image/png" }
+    else if low.ends_with(".webp") { "image/webp" }
+    else if low.ends_with(".zip") { "application/zip" }
     else if low.ends_with(".srt") { "application/x-subrip" }
     else if low.ends_with(".vtt") { "text/vtt" }
     else { "application/octet-stream" }

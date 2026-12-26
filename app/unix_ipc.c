@@ -53,7 +53,7 @@ uint64_t pick_media_file(uint8_t *out_buf, uint64_t out_cap) {
 
     id cls_str = (id)objc_getClass("NSString");
     if (cls_str) {
-        id title = ((MsgIdCStr)objc_msgSend)(cls_str, sel_registerName("stringWithUTF8String:"), "Choose a video or .torrent file");
+        id title = ((MsgIdCStr)objc_msgSend)(cls_str, sel_registerName("stringWithUTF8String:"), "Choose a .torrent or media file");
         if (title) ((MsgVoidId)objc_msgSend)(panel, sel_registerName("setMessage:"), title);
         id prompt = ((MsgIdCStr)objc_msgSend)(cls_str, sel_registerName("stringWithUTF8String:"), "Open");
         if (prompt) ((MsgVoidId)objc_msgSend)(panel, sel_registerName("setPrompt:"), prompt);

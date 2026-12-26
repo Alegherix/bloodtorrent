@@ -126,6 +126,8 @@ pub struct TorrentSnapshot {
     pub added_ns: u64
     pub completed_ns: u64
     pub output_folder: str
+    pub content_kind: str
+    pub format_label: str
     pub main_file: Option<u64>
     pub files: Vec<FileSnapshot>
     pub peers_live: u32
@@ -2357,7 +2359,7 @@ pub fn publish_snapshot(
         let pseen = r.torrents[i].known_peers.len().to_u32()
         let pdead = r.torrents[i].dead_peers
 
-        let (total_bytes, piece_len, num_pieces, folder, main_f, files) = match (r.torrents[i].meta, r.torrents[i].disk) {
+        let (total_bytes, piece_len, num_pieces, folder, ckind, flabel, main_f, files) = match (r.torrents[i].meta, r.torrents[i].disk) {
             (.Some(m), .Some(d)) => {
                 let fs: Vec<FileSnapshot> = Vec.with_capacity(m.files.len())
                 for fi in 0u64..m.files.len() {
@@ -2378,9 +2380,15 @@ pub fn publish_snapshot(
                         mime: torr.metainfo.mime_of(fe.name),
                     })
                 }
-                (m.total_length, m.piece_length, m.num_pieces, d.folder.clone(), m.main_file(), move fs)
+                let kind = m.content_kind()
+                let mf = m.main_file()
+                let fmt_lbl = match mf {
+                    .Some(mfi) => if mfi < m.files.len() { torr.metainfo.format_label_of(m.files[mfi].name, kind) } else { torr.metainfo.format_label_of("", kind) },
+                    .None => torr.metainfo.format_label_of("", kind),
+                }
+                (m.total_length, m.piece_length, m.num_pieces, d.folder.clone(), move kind, move fmt_lbl, mf, move fs)
             },
-            _ => (0u64, 0u32, 0u32, "", Option<u64>.None, Vec.new<FileSnapshot>()),
+            _ => (0u64, 0u32, 0u32, "", "resolving", "", Option<u64>.None, Vec.new<FileSnapshot>()),
         }
         let state = if r.torrents[i].error.is_some() {
             "error"
@@ -2432,6 +2440,8 @@ pub fn publish_snapshot(
             added_ns: r.torrents[i].added_ns,
             completed_ns: r.torrents[i].completed_ns,
             output_folder: move folder,
+            content_kind: move ckind,
+            format_label: move flabel,
             main_file: main_f,
             files: move files,
             peers_live: plive,

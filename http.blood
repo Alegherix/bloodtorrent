@@ -344,6 +344,13 @@ pub fn push_torrent_json(mut out: std.bytes.Bytes, t: torr.engine.TorrentSnapsho
     } else {
         torr.sys.push_json_str(mut out, t.output_folder)
     }
+    let has_media = t.content_kind == "video" || t.content_kind == "audio"
+    out.push_str(",\"content_kind\":")
+    torr.sys.push_json_str(mut out, t.content_kind)
+    out.push_str(",\"format_label\":")
+    torr.sys.push_json_str(mut out, t.format_label)
+    out.push_str(",\"has_media\":")
+    out.push_str(if has_media { "true" } else { "false" })
     out.push_str(",\"file_count\":")
     out.push_u64(t.files.len())
     out.push_str(",\"main_file\":")
@@ -850,6 +857,35 @@ priv fn launch_one_player(player: str, url: str) -> bool needs { std.sys.Fs, std
     false
 }
 
+priv fn open_in_system_or_finder(file_path: str, folder_path: str) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    if !file_path.is_empty() && (std.sys.Fs.exists(file_path) ?? false) {
+        let cmd = std.sys.Command {
+            program: "/usr/bin/open",
+            args: [file_path.clone()],
+            cwd: "",
+            stdout: std.sys.Stream.Null,
+            stderr: std.sys.Stream.Null,
+            timeout_ns: 4_000_000_000u64,
+        }
+        let ok = match (try { Option<std.sys.Exit>.Some(std.sys.Process.run_status(cmd)?.status) } catch { _ => Option<std.sys.Exit>.None }) {
+            .Some(.Code(c)) => c == 0u8,
+            _ => false,
+        }
+        if ok {
+            return .Some("system")
+        }
+        if spawn_detached("/usr/bin/open", ["-R", file_path.clone()]) {
+            return .Some("finder")
+        }
+    }
+    if !folder_path.is_empty() && (std.sys.Fs.exists(folder_path) ?? false) {
+        if spawn_detached("/usr/bin/open", [folder_path.clone()]) {
+            return .Some("finder")
+        }
+    }
+    .None
+}
+
 priv fn open_in_player(target: str, requested: str) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
     if !target.starts_with("http://") && !target.starts_with("https://") && !target.starts_with("/") {
         return .None
@@ -1293,7 +1329,53 @@ pub fn dispatch_http(
                     return send_error_json(fd, 404u16, "not_found", "file not found")
                 }
                 let f = t.files[fi]
-                // Immediately prioritize the head + tail of this file in streaming mode!
+                let is_streamable = f.is_video || f.is_audio
+                // Non-media torrents (books, PDFs, comics, archives, software): NEVER launch VLC/IINA!
+                if !is_streamable {
+                    let is_book_file = torr.metainfo.is_book_ext(f.name) || torr.metainfo.is_comic_ext(f.name)
+                    if do_launch && is_book_file && !t.finished {
+                        return send_error_json(fd, 409u16, "downloading", "still downloading (${torr.sys.format_f64_2(t.progress_pct)}%); open once finished")
+                    }
+                    let launched_app: Option<str> = if do_launch {
+                        if is_book_file && t.finished {
+                            open_in_system_or_finder(f.full_path, t.output_folder)
+                        } else {
+                            open_in_system_or_finder("", t.output_folder)
+                        }
+                    } else {
+                        .None
+                    }
+                    if do_launch && launched_app.is_none() {
+                        return send_error_json(fd, 500u16, "launch_failed", "could not open file or folder")
+                    }
+                    let out = std.bytes.Bytes.with_capacity(512u64)
+                    out.push_str("{\"info_hash\":")
+                    torr.sys.push_json_str(mut out, t.info_hash_hex)
+                    out.push_str(",\"name\":")
+                    torr.sys.push_json_str(mut out, t.name)
+                    out.push_str(",\"content_kind\":")
+                    torr.sys.push_json_str(mut out, t.content_kind)
+                    out.push_str(",\"file_index\":")
+                    out.push_u64(f.index)
+                    out.push_str(",\"file_name\":")
+                    torr.sys.push_json_str(mut out, f.name)
+                    out.push_str(",\"file_path\":")
+                    torr.sys.push_json_str(mut out, f.full_path)
+                    out.push_str(",\"output_folder\":")
+                    torr.sys.push_json_str(mut out, t.output_folder)
+                    out.push_str(",\"stream_url\":\"\",\"playlist_url\":\"\",\"media_info\":null,\"player\":")
+                    match launched_app {
+                        .Some(lp) => torr.sys.push_json_str(mut out, lp),
+                        .None => out.push_str("null"),
+                    }
+                    out.push_str(",\"state\":")
+                    torr.sys.push_json_str(mut out, t.state)
+                    out.push_str(",\"progress_pct\":")
+                    out.push_str(torr.sys.format_f64_2(t.progress_pct))
+                    out.push_byte('}')
+                    return send_json(fd, 200u16, std.bytes.Bytes.into_str_lossy(move out))
+                }
+                // Immediately prioritize the head + tail of this media file in streaming mode!
                 if t.piece_length > 0u32 && !t.finished {
                     let pl = t.piece_length.to_u64()
                     let first_p = (f.offset / pl).to_u32()
@@ -1469,17 +1551,24 @@ pub fn dispatch_http(
                     },
                     .None => {
                         if ri.app_id != torr.cast.DEFAULT_APP_ID {
-                            torr.cast.cleanup_session_media(sess)
-                            sess.active = false
-                            sess.state = "IDLE"
-                            sess.ffmpeg_pid = 0i32
-                            sess.hls_dir = ""
-                            sess.hls_cleanup_dir = ""
-                            want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) }
+                            let my_tok = sess.token.clone()
+                            let still_ours = std.sync.Shared.with_mutex(cast_state, { mut st => st.token == my_tok })
+                            if still_ours {
+                                torr.cast.cleanup_session_media(sess)
+                                sess.active = false
+                                sess.state = "IDLE"
+                                sess.ffmpeg_pid = 0i32
+                                sess.hls_dir = ""
+                                sess.hls_cleanup_dir = ""
+                                want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) }
+                            }
                         }
                     },
                 }
-                std.sync.Shared.with_mutex(cast_state, { mut st => st = sess.clone() })
+                let my_tok = sess.token.clone()
+                std.sync.Shared.with_mutex(cast_state, { mut st =>
+                    if st.token == my_tok { st = sess.clone() }
+                })
             }
         }
         return send_json(fd, 200u16, sess.to_json())
@@ -1532,9 +1621,11 @@ pub fn exec_cast_play(
         }
     }
 
-    // Stop any previous cast transcode/temp HLS directory before preparing the new media!
+    // Reserve a unique session token upfront so concurrent calls never clobber a newer session!
+    let token = torr.cast.make_session_token()
     let prev_sess = std.sync.Shared.with_mutex(cast_state, { mut s =>
         let old = s.clone()
+        s.token = token.clone()
         s.ffmpeg_pid = 0i32
         s.hls_cleanup_dir = ""
         old
@@ -1550,7 +1641,8 @@ pub fn exec_cast_play(
         std.time.sleep(std.time.millis(15i64))
     }
     if cast_port == 0u16 {
-        want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) }
+        let ours = std.sync.Shared.with_mutex(cast_state, { mut s => s.token == token })
+        if ours { want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) } }
         return .Err("could not open ephemeral Cast LAN port")
     }
     let lan_ip = torr.sys.local_ipv4_for(dev.ip) ?? "127.0.0.1"
@@ -1560,7 +1652,6 @@ pub fn exec_cast_play(
         .None => .None,
     }
     let explicit_start = json_f64_field(body, "start_secs")
-    let token = torr.cast.make_session_token()
 
     let title = ""
     let source_kind = ""
@@ -1573,8 +1664,14 @@ pub fn exec_cast_play(
     if json_str_field(body, "file_path") is .Some(raw_fp) {
         let fp = torr.sys.expand_home_with(raw_fp.trim(), ctx.home_dir)
         if !(std.sys.Fs.exists(fp) ?? false) {
-            want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) }
+            let ours = std.sync.Shared.with_mutex(cast_state, { mut s => s.token == token })
+            if ours { want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) } }
             return .Err("file not found: $fp")
+        }
+        if !torr.metainfo.is_video_ext(fp) && !torr.metainfo.is_audio_ext(fp) {
+            let ours = std.sync.Shared.with_mutex(cast_state, { mut s => s.token == token })
+            if ours { want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) } }
+            return .Err("only video and audio files can be cast to a TV")
         }
         source_kind = "file"
         source_key = fp.clone()
@@ -1592,17 +1689,20 @@ pub fn exec_cast_play(
             }
         })
         let .Some(ih) = ih_opt else {
-            want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) }
+            let ours = std.sync.Shared.with_mutex(cast_state, { mut s => s.token == token })
+            if ours { want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) } }
             return .Err("torrent not found: $tid")
         }
         // If magnet metadata is still resolving, wait up to 20s so 1-click magnet Cast works seamlessly!
         if !handle.wait_for_piece(ih, std.u32.MAX, 20000u64) {
-            want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) }
+            let ours = std.sync.Shared.with_mutex(cast_state, { mut s => s.token == token })
+            if ours { want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) } }
             return .Err("still finding peers for this magnet link; try again in a few seconds")
         }
         let snap = std.sync.Shared.with_mutex(handle.shared, { mut st => st.snapshot.clone() })
         let .Some(idx) = lookup_torrent(snap, ih.to_hex()) else {
-            want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) }
+            let ours = std.sync.Shared.with_mutex(cast_state, { mut s => s.token == token })
+            if ours { want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) } }
             return .Err("torrent not found: $tid")
         }
         let t = snap.torrents[idx]
@@ -1611,14 +1711,21 @@ pub fn exec_cast_play(
         }
         let fidx_opt = if req_fi.is_some() { req_fi } else { t.main_file }
         let .Some(fi) = fidx_opt else {
-            want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) }
+            let ours = std.sync.Shared.with_mutex(cast_state, { mut s => s.token == token })
+            if ours { want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) } }
             return .Err("torrent has no playable file")
         }
         if fi >= t.files.len() || t.files[fi].padding {
-            want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) }
+            let ours = std.sync.Shared.with_mutex(cast_state, { mut s => s.token == token })
+            if ours { want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) } }
             return .Err("file index out of range")
         }
         let f = t.files[fi]
+        if !f.is_video && !f.is_audio {
+            let ours = std.sync.Shared.with_mutex(cast_state, { mut s => s.token == token })
+            if ours { want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) } }
+            return .Err("only video and audio torrents can be cast to a TV (detected: ${t.content_kind})")
+        }
         source_kind = "torrent"
         source_key = "${t.info_hash_hex}:$fi"
         title = f.name.clone()
@@ -1630,7 +1737,8 @@ pub fn exec_cast_play(
         } else {
             let local_base = ensure_local_http_url(ctx, want_local_http, local_http_port)
             if local_base.is_empty() {
-                want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) }
+                let ours = std.sync.Shared.with_mutex(cast_state, { mut s => s.token == token })
+                if ours { want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) } }
                 return .Err("could not open local stream listener for live torrent")
             }
             if t.piece_length > 0u32 {
@@ -1649,7 +1757,8 @@ pub fn exec_cast_play(
             is_finished_src = false
         }
     } else {
-        want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) }
+        let ours = std.sync.Shared.with_mutex(cast_state, { mut s => s.token == token })
+        if ours { want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) } }
         return .Err("provide torrent_id or file_path")
     }
 
@@ -1671,15 +1780,23 @@ pub fn exec_cast_play(
     ) {
         .Ok(p) => p,
         .Err(e) => {
-            want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) }
+            let ours = std.sync.Shared.with_mutex(cast_state, { mut s => s.token == token })
+            if ours { want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) } }
             return .Err(e)
         },
     }
 
     let sub_base_url = "http://$lan_ip:$cast_port/cast/$token"
     let use_hls = !prep.hls_dir.is_empty()
-    let media_url = if use_hls { "$sub_base_url/stream.m3u8" } else { "$sub_base_url/media.mp4" }
-    let content_type = if use_hls { "application/x-mpegurl" } else { "video/mp4" }
+    let direct_ctype = if prep.media_content_type.is_empty() { "video/mp4" } else { prep.media_content_type.clone() }
+    let media_url = if use_hls {
+        "$sub_base_url/stream.m3u8"
+    } else if direct_ctype.starts_with("audio/") {
+        "$sub_base_url/media"
+    } else {
+        "$sub_base_url/media.mp4"
+    }
+    let content_type = if use_hls { "application/x-mpegurl" } else { direct_ctype.clone() }
     let hls_format = if use_hls { if prep.hls_fmp4 { "FMP4" } else { "TS" } } else { "" }
 
     let sess = torr.cast.CastSession {
@@ -1699,8 +1816,9 @@ pub fn exec_cast_play(
         video_codec: move prep.video_codec,
         subtitles: prep.subtitles.clone(),
         active_subtitle: sub_req,
-        token: move token,
+        token: token.clone(),
         media_file_path: move prep.media_file_path,
+        media_content_type: move direct_ctype,
         hls_dir: move prep.hls_dir,
         hls_fmp4: prep.hls_fmp4,
         ffmpeg_pid: prep.ffmpeg_pid,
@@ -1709,8 +1827,19 @@ pub fn exec_cast_play(
         cast_port,
         last_error: .None,
     }
-    // Publish session BEFORE calling LOAD so Chromecast's immediate HTTP GET succeeds!
-    std.sync.Shared.with_mutex(cast_state, { mut st => st = sess.clone() })
+    // Publish session BEFORE calling LOAD (abort cleanly if superseded by a newer Cast request!).
+    let published = std.sync.Shared.with_mutex(cast_state, { mut st =>
+        if st.token != token {
+            false
+        } else {
+            st = sess.clone()
+            true
+        }
+    })
+    if !published {
+        torr.cast.cleanup_session_media(sess)
+        return .Err("superseded by a newer Cast request")
+    }
 
     match torr.cast.cast_load_media(dev.ip, dev.port, media_url, content_type, hls_format, title, start_secs, sub_base_url, prep.subtitles, sub_req) {
         .Ok((ri, ms)) => {
@@ -1722,7 +1851,9 @@ pub fn exec_cast_play(
             sess.volume = ri.volume
             sess.muted = ri.muted
             sess.active_subtitle = ms.active_subtitle
-            std.sync.Shared.with_mutex(cast_state, { mut st => st = sess.clone() })
+            std.sync.Shared.with_mutex(cast_state, { mut st =>
+                if st.token == token { st = sess.clone() }
+            })
             .Ok(sess.to_json())
         },
         .Err(reason) => {
@@ -1733,8 +1864,17 @@ pub fn exec_cast_play(
             sess.hls_dir = ""
             sess.hls_cleanup_dir = ""
             sess.last_error = .Some(reason.clone())
-            std.sync.Shared.with_mutex(cast_state, { mut st => st = sess.clone() })
-            want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) }
+            let still_ours = std.sync.Shared.with_mutex(cast_state, { mut st =>
+                if st.token == token {
+                    st = sess.clone()
+                    true
+                } else {
+                    false
+                }
+            })
+            if still_ours {
+                want_cast_srv.with { a => a.store(false, std.sync.Ordering.Release) }
+            }
             .Err(reason)
         },
     }

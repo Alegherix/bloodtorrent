@@ -1,27 +1,31 @@
-/// Model Context Protocol (MCP) JSON-RPC 2.0 server for `torr mcp` (stdio) and `POST /mcp` (HTTP).
-/// Supports all 13 `torr_*` tools matching the Rust `torr` MCP interface.
+/// Model Context Protocol (MCP) JSON-RPC 2.0 server for `bloodtorrent mcp` (stdio) and `POST /mcp` (HTTP).
+/// Exposes one unified `bloodtorrent` tool with an `action` dispatcher (keeping silent legacy `torr_*`
+/// aliases in `tools/call` for backward compatibility).
 namespace torr.mcp
 
 pub fn tools_list_json() -> str {
     let out = std.bytes.Bytes.with_capacity(2048u64)
-    out.push_str("{\"tools\":[")
-    out.push_str("{\"name\":\"torr_stream\",\"description\":\"Play a magnet, .torrent or known torrent while downloading and return its HTTP stream URL.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"},\"file_index\":{\"type\":\"integer\"},\"private\":{\"type\":\"boolean\"},\"open_player\":{\"type\":\"boolean\"}},\"required\":[\"source\"]}},")
-    out.push_str("{\"name\":\"torr_add\",\"description\":\"Add a magnet link, info hash, or .torrent file path.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"},\"only_video\":{\"type\":\"boolean\"},\"paused\":{\"type\":\"boolean\"},\"private\":{\"type\":\"boolean\"}},\"required\":[\"source\"]}},")
-    out.push_str("{\"name\":\"torr_list\",\"description\":\"List active torrents and their speeds/progress.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},")
-    out.push_str("{\"name\":\"torr_status\",\"description\":\"Detailed status and files for one torrent.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}},")
-    out.push_str("{\"name\":\"torr_pause\",\"description\":\"Pause a torrent.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}},")
-    out.push_str("{\"name\":\"torr_resume\",\"description\":\"Resume a paused torrent.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}},")
-    out.push_str("{\"name\":\"torr_remove\",\"description\":\"Remove a torrent from the session.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"},\"delete_files\":{\"type\":\"boolean\"}},\"required\":[\"id\"]}},")
-    out.push_str("{\"name\":\"torr_recheck\",\"description\":\"Re-hash all files of a torrent against piece hashes.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}},")
-    out.push_str("{\"name\":\"torr_catalog\",\"description\":\"List or scan the torrent library catalog.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\"}}}},")
-    out.push_str("{\"name\":\"torr_config_get\",\"description\":\"Read current configuration.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},")
-    out.push_str("{\"name\":\"torr_config_set\",\"description\":\"Update one configuration key.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"},\"value\":{\"type\":\"string\"}},\"required\":[\"key\",\"value\"]}},")
-    out.push_str("{\"name\":\"torr_diagnose\",\"description\":\"Diagnose speed bottlenecks, CPU, memory, and peers.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},")
-    out.push_str("{\"name\":\"torr_benchmark\",\"description\":\"Report engine benchmark information.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},")
-    out.push_str("{\"name\":\"torr_cast_devices\",\"description\":\"Discover Chromecast / Google TV devices on the local network passively via mDNS.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},")
-    out.push_str("{\"name\":\"torr_cast\",\"description\":\"Cast a torrent or local video file (.mkv/.mp4) to a Chromecast with lossless HEVC/H.264 remux and WebVTT subtitles.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"torrent_id\":{\"type\":\"string\"},\"file_path\":{\"type\":\"string\"},\"file_index\":{\"type\":\"integer\"},\"device\":{\"type\":\"string\"},\"start_secs\":{\"type\":\"number\"},\"subtitle_track\":{\"type\":\"integer\"}}}},")
-    out.push_str("{\"name\":\"torr_cast_control\",\"description\":\"Control active Chromecast playback: pause, resume, seek, volume, mute, subtitle, status, or stop.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"action\":{\"type\":\"string\"},\"value\":{\"type\":\"number\"}},\"required\":[\"action\"]}}")
-    out.push_str("]}")
+    out.push_str("{\"tools\":[{\"name\":\"bloodtorrent\",\"description\":\"Control BloodTorrent transfers (movies, music, books, comics, files), library, and native Chromecast / TV casting via one action parameter.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{")
+    out.push_str("\"action\":{\"type\":\"string\",\"enum\":[\"add\",\"stream\",\"list\",\"status\",\"open\",\"pause\",\"resume\",\"recheck\",\"remove\",\"library\",\"devices\",\"cast\",\"cast_status\",\"cast_control\",\"diagnose\",\"config\"],\"description\":\"Operation to run.\"},")
+    out.push_str("\"source\":{\"type\":\"string\",\"description\":\"Magnet URI, info hash, or .torrent path (for add/stream).\"},")
+    out.push_str("\"id\":{\"type\":\"string\",\"description\":\"Torrent info hash prefix or numeric ID (for status/open/pause/resume/recheck/remove).\"},")
+    out.push_str("\"torrent_id\":{\"type\":\"string\",\"description\":\"Torrent ID to cast (for cast).\"},")
+    out.push_str("\"file_path\":{\"type\":\"string\",\"description\":\"Local video or audio file path to cast (for cast).\"},")
+    out.push_str("\"file_index\":{\"type\":\"integer\",\"description\":\"Optional file index within a multi-file torrent (for open/cast).\"},")
+    out.push_str("\"device\":{\"type\":\"string\",\"description\":\"Target Cast TV name or IP (for cast).\"},")
+    out.push_str("\"command\":{\"type\":\"string\",\"enum\":[\"pause\",\"resume\",\"seek\",\"volume\",\"mute\",\"subtitle\",\"status\",\"stop\"],\"description\":\"Playback command (for cast_control).\"},")
+    out.push_str("\"value\":{\"type\":\"number\",\"description\":\"Numeric parameter for seek seconds, volume 0..1, mute 0/1, or subtitle track ID (for cast_control).\"},")
+    out.push_str("\"start_secs\":{\"type\":\"number\",\"description\":\"Optional start timestamp in seconds (for cast).\"},")
+    out.push_str("\"subtitle_track\":{\"type\":\"integer\",\"description\":\"Optional subtitle track ID (for cast).\"},")
+    out.push_str("\"stream_mode\":{\"type\":\"boolean\",\"description\":\"Prioritize sequential streaming pieces (for add).\"},")
+    out.push_str("\"paused\":{\"type\":\"boolean\",\"description\":\"Add torrent paused (for add).\"},")
+    out.push_str("\"private\":{\"type\":\"boolean\",\"description\":\"Disable DHT/PEX for this torrent (for add).\"},")
+    out.push_str("\"delete_files\":{\"type\":\"boolean\",\"description\":\"Also delete downloaded files on disk (for remove).\"},")
+    out.push_str("\"launch\":{\"type\":\"boolean\",\"description\":\"Launch default player/app/Finder (for open, default true).\"},")
+    out.push_str("\"player\":{\"type\":\"string\",\"description\":\"Preferred player for media open: auto, iina, vlc, mpv, browser (for open).\"},")
+    out.push_str("\"key\":{\"type\":\"string\",\"description\":\"Config key to update (for config).\"},")
+    out.push_str("\"val\":{\"type\":\"string\",\"description\":\"Config value to set alongside key (for config).\"}")
+    out.push_str("},\"required\":[\"action\"]}}]}")
     std.bytes.Bytes.into_str_lossy(move out)
 }
 
@@ -97,7 +101,7 @@ pub fn handle_mcp_inproc(
     }
     let method = torr.http.json_str_field(body, "method") ?? ""
     if method == "initialize" {
-        let res = "{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"torr\",\"version\":\"0.2.0\"},\"instructions\":\"torr (Blood engine) downloads torrents, streams video immediately while downloading, and casts torrents or local movies natively to Chromecast / Google TV.\"}"
+        let res = "{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"bloodtorrent\",\"version\":\"0.2.0\"},\"instructions\":\"Use the single bloodtorrent tool with action (add, stream, list, status, open, pause, resume, recheck, remove, library, devices, cast, cast_status, cast_control, diagnose, config). Supports video, audio, books, comics, archives, and native CastV2 TV playback.\"}"
         return .Some(push_rpc_ok(id_raw, res))
     }
     if method == "ping" {
@@ -117,7 +121,35 @@ pub fn handle_mcp_inproc(
     let tool_name = try { params_c.field("name")?.as_str()? } catch {
         _ => return .Some(push_rpc_err(id_raw, -32602i64, "missing tool name"))
     }
-    if tool_name == "torr_list" {
+
+    // Resolve unified `bloodtorrent` action OR silent legacy `torr_*` tool aliases.
+    let is_unified = tool_name == "bloodtorrent" || tool_name == "torr"
+    let act = if is_unified {
+        torr.sys.ascii_lower(mcp_arg_str(params_c, "action").trim())
+    } else if tool_name == "torr_list" { "list" }
+    else if tool_name == "torr_status" { "status" }
+    else if tool_name == "torr_stream" { "stream" }
+    else if tool_name == "torr_add" { "add" }
+    else if tool_name == "torr_pause" { "pause" }
+    else if tool_name == "torr_resume" { "resume" }
+    else if tool_name == "torr_recheck" { "recheck" }
+    else if tool_name == "torr_remove" { "remove" }
+    else if tool_name == "torr_catalog" { "library" }
+    else if tool_name == "torr_config_get" { "config_get" }
+    else if tool_name == "torr_config_set" { "config_set" }
+    else if tool_name == "torr_diagnose" { "diagnose" }
+    else if tool_name == "torr_benchmark" { "diagnose" }
+    else if tool_name == "torr_cast_devices" { "devices" }
+    else if tool_name == "torr_cast" { "cast" }
+    else if tool_name == "torr_cast_control" { "cast_control" }
+    else {
+        return .Some(push_rpc_err(id_raw, -32602i64, "unknown tool: $tool_name"))
+    }
+    if act.is_empty() {
+        return .Some(push_rpc_ok(id_raw, wrap_tool_text("missing required argument: action", true)))
+    }
+
+    if act == "list" {
         let snap = std.sync.Shared.with_mutex(handle.shared, { mut st => st.snapshot.clone() })
         let out = std.bytes.Bytes.with_capacity(1024u64)
         out.push_str("{\"torrents\":[")
@@ -128,7 +160,7 @@ pub fn handle_mcp_inproc(
         out.push_str("]}")
         return .Some(push_rpc_ok(id_raw, wrap_tool_text(std.bytes.Bytes.into_str_lossy(move out), false)))
     }
-    if tool_name == "torr_status" {
+    if act == "status" {
         let id = mcp_arg_str(params_c, "id")
         let snap = std.sync.Shared.with_mutex(handle.shared, { mut st => st.snapshot.clone() })
         if torr.http.lookup_torrent(snap, id) is .Some(idx) {
@@ -138,9 +170,53 @@ pub fn handle_mcp_inproc(
         }
         return .Some(push_rpc_ok(id_raw, wrap_tool_text("torrent not found: $id", true)))
     }
-    if tool_name == "torr_stream" || tool_name == "torr_add" {
+    if act == "open" {
+        let id = mcp_arg_str(params_c, "id")
+        let snap = std.sync.Shared.with_mutex(handle.shared, { mut st => st.snapshot.clone() })
+        let .Some(idx) = torr.http.lookup_torrent(snap, id) else {
+            return .Some(push_rpc_ok(id_raw, wrap_tool_text("torrent not found: $id", true)))
+        }
+        let t = snap.torrents[idx]
+        let out = std.bytes.Bytes.with_capacity(512u64)
+        out.push_str("{\"info_hash\":")
+        torr.sys.push_json_str(mut out, t.info_hash_hex)
+        out.push_str(",\"name\":")
+        torr.sys.push_json_str(mut out, t.name)
+        out.push_str(",\"content_kind\":")
+        torr.sys.push_json_str(mut out, t.content_kind)
+        out.push_str(",\"output_folder\":")
+        torr.sys.push_json_str(mut out, t.output_folder)
+        let do_launch = try { params_c.field("arguments")?.field("launch")?.as_bool()? } catch { _ => true }
+        let launched = if do_launch && !t.output_folder.is_empty() {
+            let target = match t.main_file {
+                .Some(mf) => if mf < t.files.len() && t.finished && (t.content_kind == "video" || t.content_kind == "audio" || t.content_kind == "book") {
+                    t.files[mf].full_path.clone()
+                } else {
+                    t.output_folder.clone()
+                },
+                .None => t.output_folder.clone(),
+            }
+            let cmd = std.sys.Command {
+                program: "/usr/bin/open",
+                args: [move target],
+                cwd: "",
+                stdout: std.sys.Stream.Null,
+                stderr: std.sys.Stream.Null,
+                timeout_ns: 4_000_000_000u64,
+            }
+            let _ = try { std.sys.Process.run_status(cmd)?; true } catch { _ => false }
+            true
+        } else {
+            false
+        }
+        out.push_str(",\"opened\":")
+        out.push_str(if launched { "true" } else { "false" })
+        out.push_byte('}')
+        return .Some(push_rpc_ok(id_raw, wrap_tool_text(std.bytes.Bytes.into_str_lossy(move out), false)))
+    }
+    if act == "stream" || act == "add" {
         let src = mcp_arg_str(params_c, "source")
-        let stream_mode = tool_name == "torr_stream"
+        let stream_mode = act == "stream" || mcp_arg_bool(params_c, "stream_mode")
         let paused = mcp_arg_bool(params_c, "paused")
         let priv_f = mcp_arg_bool(params_c, "private")
         let is_file = std.sys.Fs.exists(src) ?? false
@@ -152,8 +228,9 @@ pub fn handle_mcp_inproc(
                 err => return .Some(push_rpc_ok(id_raw, wrap_tool_text(err.message, true)))
             }
             let hex = meta.info_hash.to_hex()
+            let kind = meta.content_kind()
             handle.send_cmd(torr.engine.EngineCmd.AddTorrentBytes { data: move raw, stream_mode, paused, private_flag: priv_f })
-            let txt = "{\"info_hash\":\"$hex\",\"stream_url\":\"${ctx.base_url}/api/v1/torrents/$hex/stream\"}"
+            let txt = "{\"info_hash\":\"$hex\",\"content_kind\":\"$kind\",\"stream_url\":\"${ctx.base_url}/api/v1/torrents/$hex/stream\"}"
             return .Some(push_rpc_ok(id_raw, wrap_tool_text(txt, false)))
         }
         let mag = try { torr.metainfo.parse_magnet(src)? } catch {
@@ -164,7 +241,7 @@ pub fn handle_mcp_inproc(
         let txt = "{\"info_hash\":\"$hex\",\"stream_url\":\"${ctx.base_url}/api/v1/torrents/$hex/stream\"}"
         return .Some(push_rpc_ok(id_raw, wrap_tool_text(txt, false)))
     }
-    if tool_name == "torr_pause" || tool_name == "torr_resume" || tool_name == "torr_recheck" || tool_name == "torr_remove" {
+    if act == "pause" || act == "resume" || act == "recheck" || act == "remove" {
         let id = mcp_arg_str(params_c, "id")
         let ih_opt = std.sync.Shared.with_mutex(handle.shared, { mut st =>
             match torr.http.lookup_torrent(st.snapshot, id) {
@@ -175,48 +252,54 @@ pub fn handle_mcp_inproc(
         let .Some(ih) = ih_opt else {
             return .Some(push_rpc_ok(id_raw, wrap_tool_text("torrent not found: $id", true)))
         }
-        if tool_name == "torr_pause" { handle.send_cmd(torr.engine.EngineCmd.Pause { info_hash: ih }) }
-        else if tool_name == "torr_resume" { handle.send_cmd(torr.engine.EngineCmd.Resume { info_hash: ih }) }
-        else if tool_name == "torr_recheck" { handle.send_cmd(torr.engine.EngineCmd.Recheck { info_hash: ih }) }
+        if act == "pause" { handle.send_cmd(torr.engine.EngineCmd.Pause { info_hash: ih }) }
+        else if act == "resume" { handle.send_cmd(torr.engine.EngineCmd.Resume { info_hash: ih }) }
+        else if act == "recheck" { handle.send_cmd(torr.engine.EngineCmd.Recheck { info_hash: ih }) }
         else { handle.send_cmd(torr.engine.EngineCmd.Remove { info_hash: ih, delete_files: mcp_arg_bool(params_c, "delete_files") }) }
         return .Some(push_rpc_ok(id_raw, wrap_tool_text("{\"ok\":true,\"info_hash\":\"${ih.to_hex()}\"}", false)))
     }
-    if tool_name == "torr_catalog" {
+    if act == "library" || act == "catalog" {
         let ddir = std.sync.Shared.with_mutex(handle.shared, { mut st => st.config.download_dir.clone() })
         let entries = torr.catalog.scan_library(ddir)
         return .Some(push_rpc_ok(id_raw, wrap_tool_text(torr.catalog.render_catalog_json(ddir, entries), false)))
     }
-    if tool_name == "torr_config_get" {
+    if act == "config_get" || (act == "config" && mcp_arg_str(params_c, "key").is_empty()) {
         let cfg = std.sync.Shared.with_mutex(handle.shared, { mut st => st.config.clone() })
         return .Some(push_rpc_ok(id_raw, wrap_tool_text(cfg.to_json(), false)))
     }
-    if tool_name == "torr_config_set" {
+    if act == "config_set" || act == "config" {
         let k = mcp_arg_str(params_c, "key")
-        let v = mcp_arg_str(params_c, "value")
+        let v1 = mcp_arg_str(params_c, "val")
+        let v = if !v1.is_empty() { v1 } else { mcp_arg_str(params_c, "value") }
         let cfg = std.sync.Shared.with_mutex(handle.shared, { mut st => st.config.clone() })
         torr.config.apply_kv_with_home(mut cfg, k, v, ctx.home_dir)
         handle.send_cmd(torr.engine.EngineCmd.UpdateConfig { config: cfg.clone() })
         let _ = try { std.sys.Fs.write_atomic(ctx.config_path, cfg.to_toml())?; true } catch { _ => false }
         return .Some(push_rpc_ok(id_raw, wrap_tool_text(cfg.to_json(), false)))
     }
-    if tool_name == "torr_diagnose" {
+    if act == "diagnose" {
         let (snap, cfg) = std.sync.Shared.with_mutex(handle.shared, { mut st =>
             (st.snapshot.clone(), st.config.clone())
         })
         let txt = torr.http.render_stats_json(snap, ctx, cfg)
         return .Some(push_rpc_ok(id_raw, wrap_tool_text(txt, false)))
     }
-    if tool_name == "torr_cast_devices" {
+    if act == "devices" || act == "cast_devices" {
         let txt = torr.sys.discover_cast_devices_json(700i32)
         return .Some(push_rpc_ok(id_raw, wrap_tool_text(txt, false)))
     }
-    if tool_name == "torr_cast" {
+    if act == "cast_status" {
+        let sess = std.sync.Shared.with_mutex(cast_state, { mut s => s.clone() })
+        return .Some(push_rpc_ok(id_raw, wrap_tool_text(sess.to_json(), false)))
+    }
+    if act == "cast" {
         let out = std.bytes.Bytes.with_capacity(256u64)
         out.push_byte('{')
         let first = true
         let tid = mcp_arg_str(params_c, "torrent_id")
-        if !tid.is_empty() {
-            out.push_str("\"torrent_id\":"); torr.sys.push_json_str(mut out, tid); first = false
+        let tid_eff = if !tid.is_empty() { tid } else { mcp_arg_str(params_c, "id") }
+        if !tid_eff.is_empty() {
+            out.push_str("\"torrent_id\":"); torr.sys.push_json_str(mut out, tid_eff); first = false
         }
         let fp = mcp_arg_str(params_c, "file_path")
         if !fp.is_empty() {
@@ -249,11 +332,11 @@ pub fn handle_mcp_inproc(
             .Err(e) => return .Some(push_rpc_ok(id_raw, wrap_tool_text(e, true))),
         }
     }
-    if tool_name == "torr_cast_control" {
-        let act = mcp_arg_str(params_c, "action")
+    if act == "cast_control" {
+        let cmd_str = if is_unified { mcp_arg_str(params_c, "command") } else { mcp_arg_str(params_c, "action") }
         let out = std.bytes.Bytes.with_capacity(128u64)
         out.push_str("{\"action\":")
-        torr.sys.push_json_str(mut out, act)
+        torr.sys.push_json_str(mut out, cmd_str)
         let val_opt: Option<f64> = try { Option<f64>.Some(params_c.field("arguments")?.field("value")?.as_f64()?) } catch { _ => Option<f64>.None }
         if val_opt is .Some(v) {
             out.push_str(",\"value\":")
@@ -265,5 +348,5 @@ pub fn handle_mcp_inproc(
             .Err(e) => return .Some(push_rpc_ok(id_raw, wrap_tool_text(e, true))),
         }
     }
-    .Some(push_rpc_err(id_raw, -32602i64, "unknown tool: $tool_name"))
+    .Some(push_rpc_ok(id_raw, wrap_tool_text("unknown action: $act", true)))
 }

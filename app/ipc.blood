@@ -40,6 +40,16 @@ pub fn close_wake_pipe(rfd: i32, wfd: i32) needs { IpcBridge } {
     IpcBridge.wake_pipe_close(wfd)
 }
 
+pub fn ascii_lower(s: str) -> str {
+    let raw: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    for i in 0u64..raw.len() {
+        let b = raw[i]
+        out.push_byte(if b >= 'A' && b <= 'Z' { b + 32u8 } else { b })
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
 pub fn format_f64_1(v: f64) -> str {
     let neg = v < 0.0
     let av = if neg { -v } else { v }

@@ -12,6 +12,9 @@ pub struct CatalogEntry {
     pub name: str
     pub dir: str
     pub main_file_path: str
+    pub content_kind: str
+    pub format_label: str
+    pub file_count: u64
     pub total_bytes: u64
     pub downloaded_bytes: u64
     pub completed: bool
@@ -46,7 +49,77 @@ pub fn remove_beacon(download_dir: str) needs { std.sys.Fs } {
     let _ = try { std.sys.Fs.remove(path)?; true } catch { _ => false }
 }
 
-/// Scan `<download_dir>` for torrent folders `<slug>-<hash8>` and compute total size.
+priv struct DirScan {
+    pub total: u64
+    pub file_count: u64
+    pub vid_b: u64
+    pub aud_b: u64
+    pub book_b: u64
+    pub comic_b: u64
+    pub img_b: u64
+    pub img_cnt: u64
+    pub best_vid: str
+    pub best_vid_sz: u64
+    pub first_aud: str
+    pub first_aud_name: str
+    pub best_book: str
+    pub best_book_sz: u64
+    pub first_comic: str
+    pub first_comic_name: str
+    pub best_any: str
+    pub best_any_sz: u64
+}
+
+priv fn dir_scan_recursive(dir: str, mut acc: DirScan) needs { std.sys.Fs } {
+    let items = try { std.sys.Fs.list(dir)? } catch { _ => return }
+    for i in 0u64..items.len() {
+        let nm = items[i].name
+        if nm.starts_with(".") { continue }
+        let full = std.path.join(dir, nm)
+        let st = try { std.sys.Fs.lstat(full)? } catch { _ => continue }
+        if st.kind == .File {
+            let sz = st.len
+            acc.total += sz
+            acc.file_count += 1u64
+            if sz > acc.best_any_sz || acc.best_any.is_empty() {
+                acc.best_any_sz = sz
+                acc.best_any = full.clone()
+            }
+            if torr.metainfo.is_video_ext(nm) {
+                acc.vid_b += sz
+                if sz > acc.best_vid_sz || acc.best_vid.is_empty() {
+                    acc.best_vid_sz = sz
+                    acc.best_vid = full.clone()
+                }
+            } else if torr.metainfo.is_audio_ext(nm) {
+                acc.aud_b += sz
+                if acc.first_aud.is_empty() || nm < acc.first_aud_name {
+                    acc.first_aud = full.clone()
+                    acc.first_aud_name = nm.clone()
+                }
+            } else if torr.metainfo.is_comic_ext(nm) {
+                acc.comic_b += sz
+                if acc.first_comic.is_empty() || nm < acc.first_comic_name {
+                    acc.first_comic = full.clone()
+                    acc.first_comic_name = nm.clone()
+                }
+            } else if torr.metainfo.is_book_ext(nm) {
+                acc.book_b += sz
+                if sz > acc.best_book_sz || acc.best_book.is_empty() {
+                    acc.best_book_sz = sz
+                    acc.best_book = full.clone()
+                }
+            } else if torr.metainfo.is_image_ext(nm) {
+                acc.img_b += sz
+                acc.img_cnt += 1u64
+            }
+        } else if st.kind == .Dir {
+            dir_scan_recursive(full, mut acc)
+        }
+    }
+}
+
+/// Scan `<download_dir>` for torrent folders `<slug>-<hash8>` and classify content type.
 pub fn scan_library(download_dir: str) -> Vec<CatalogEntry> needs { std.sys.Fs } {
     let entries: Vec<CatalogEntry> = []
     let items = try { std.sys.Fs.list(download_dir)? } catch { _ => return entries }
@@ -60,7 +133,32 @@ pub fn scan_library(download_dir: str) -> Vec<CatalogEntry> needs { std.sys.Fs }
         if st.kind != .Dir {
             continue
         }
-        let (sz, best_vid, _) = dir_scan_video(full)
+        let acc = DirScan {
+            total: 0u64, file_count: 0u64,
+            vid_b: 0u64, aud_b: 0u64, book_b: 0u64, comic_b: 0u64, img_b: 0u64, img_cnt: 0u64,
+            best_vid: "", best_vid_sz: 0u64,
+            first_aud: "", first_aud_name: "",
+            best_book: "", best_book_sz: 0u64,
+            first_comic: "", first_comic_name: "",
+            best_any: "", best_any_sz: 0u64,
+        }
+        dir_scan_recursive(full, mut acc)
+        let kind = torr.metainfo.classify_content_weights(
+            acc.vid_b, acc.aud_b, acc.book_b, acc.comic_b, acc.img_b, acc.img_cnt, acc.total,
+        )
+        let main_path = if kind == "video" {
+            acc.best_vid.clone()
+        } else if kind == "audio" {
+            acc.first_aud.clone()
+        } else if kind == "book" {
+            acc.best_book.clone()
+        } else if kind == "comic" {
+            acc.first_comic.clone()
+        } else {
+            ""
+        }
+        let fmt_src = if !main_path.is_empty() { main_path.clone() } else { acc.best_any.clone() }
+        let fmt_lbl = torr.metainfo.format_label_of(fmt_src, kind)
         let ih = if name.len() >= 9u64 {
             let tail = name[(name.len() - 8u64)..name.len()].clone()
             tail
@@ -71,46 +169,17 @@ pub fn scan_library(download_dir: str) -> Vec<CatalogEntry> needs { std.sys.Fs }
             info_hash: move ih,
             name: name.clone(),
             dir: move full,
-            main_file_path: move best_vid,
-            total_bytes: sz,
-            downloaded_bytes: sz,
+            main_file_path: move main_path,
+            content_kind: move kind,
+            format_label: move fmt_lbl,
+            file_count: acc.file_count,
+            total_bytes: acc.total,
+            downloaded_bytes: acc.total,
             completed: true,
             added_at: "",
         })
     }
     entries
-}
-
-priv fn is_media_file(name: str) -> bool {
-    let low = torr.sys.ascii_lower(name)
-    low.ends_with(".mkv") || low.ends_with(".mp4") || low.ends_with(".m4v") || low.ends_with(".mov") || low.ends_with(".avi") || low.ends_with(".webm")
-}
-
-priv fn dir_scan_video(dir: str) -> (u64, str, u64) needs { std.sys.Fs } {
-    let items = try { std.sys.Fs.list(dir)? } catch { _ => return (0u64, "", 0u64) }
-    let total: u64 = 0u64
-    let best_path = ""
-    let best_sz: u64 = 0u64
-    for i in 0u64..items.len() {
-        let nm = items[i].name
-        let full = std.path.join(dir, nm)
-        let st = try { std.sys.Fs.lstat(full)? } catch { _ => continue }
-        if st.kind == .File {
-            total += st.len
-            if is_media_file(nm) && st.len > best_sz {
-                best_sz = st.len
-                best_path = move full
-            }
-        } else if st.kind == .Dir {
-            let (sub_tot, sub_best, sub_bsz) = dir_scan_video(full)
-            total += sub_tot
-            if sub_bsz > best_sz {
-                best_sz = sub_bsz
-                best_path = move sub_best
-            }
-        }
-    }
-    (total, move best_path, best_sz)
 }
 
 /// Compute a deterministic revision token over the library catalog for two-step safe pruning.
@@ -152,6 +221,12 @@ pub fn render_catalog_json(download_dir: str, entries: [CatalogEntry]) -> str {
         torr.sys.push_json_str(mut out, entries[i].dir)
         out.push_str(",\"main_file_path\":")
         torr.sys.push_json_str(mut out, entries[i].main_file_path)
+        out.push_str(",\"content_kind\":")
+        torr.sys.push_json_str(mut out, entries[i].content_kind)
+        out.push_str(",\"format_label\":")
+        torr.sys.push_json_str(mut out, entries[i].format_label)
+        out.push_str(",\"file_count\":")
+        out.push_u64(entries[i].file_count)
         out.push_str(",\"total_bytes\":")
         out.push_u64(entries[i].total_bytes)
         out.push_str(",\"downloaded_bytes\":")
