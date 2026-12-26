@@ -1,6 +1,5 @@
 /// Model Context Protocol (MCP) JSON-RPC 2.0 server for `bloodtorrent mcp` (stdio) and `POST /mcp` (HTTP).
-/// Exposes one unified `bloodtorrent` tool with an `action` dispatcher (keeping silent legacy `torr_*`
-/// aliases in `tools/call` for backward compatibility).
+/// Exposes one unified `bloodtorrent` tool with an `action` dispatcher.
 namespace torr.mcp
 
 pub fn tools_list_json() -> str {
@@ -122,29 +121,10 @@ pub fn handle_mcp_inproc(
         _ => return .Some(push_rpc_err(id_raw, -32602i64, "missing tool name"))
     }
 
-    // Resolve unified `bloodtorrent` action OR silent legacy `torr_*` tool aliases.
-    let is_unified = tool_name == "bloodtorrent" || tool_name == "torr"
-    let act = if is_unified {
-        torr.sys.ascii_lower(mcp_arg_str(params_c, "action").trim())
-    } else if tool_name == "torr_list" { "list" }
-    else if tool_name == "torr_status" { "status" }
-    else if tool_name == "torr_stream" { "stream" }
-    else if tool_name == "torr_add" { "add" }
-    else if tool_name == "torr_pause" { "pause" }
-    else if tool_name == "torr_resume" { "resume" }
-    else if tool_name == "torr_recheck" { "recheck" }
-    else if tool_name == "torr_remove" { "remove" }
-    else if tool_name == "torr_catalog" { "library" }
-    else if tool_name == "torr_config_get" { "config_get" }
-    else if tool_name == "torr_config_set" { "config_set" }
-    else if tool_name == "torr_diagnose" { "diagnose" }
-    else if tool_name == "torr_benchmark" { "diagnose" }
-    else if tool_name == "torr_cast_devices" { "devices" }
-    else if tool_name == "torr_cast" { "cast" }
-    else if tool_name == "torr_cast_control" { "cast_control" }
-    else {
+    if tool_name != "bloodtorrent" {
         return .Some(push_rpc_err(id_raw, -32602i64, "unknown tool: $tool_name"))
     }
+    let act = torr.sys.ascii_lower(mcp_arg_str(params_c, "action").trim())
     if act.is_empty() {
         return .Some(push_rpc_ok(id_raw, wrap_tool_text("missing required argument: action", true)))
     }
@@ -258,20 +238,18 @@ pub fn handle_mcp_inproc(
         else { handle.send_cmd(torr.engine.EngineCmd.Remove { info_hash: ih, delete_files: mcp_arg_bool(params_c, "delete_files") }) }
         return .Some(push_rpc_ok(id_raw, wrap_tool_text("{\"ok\":true,\"info_hash\":\"${ih.to_hex()}\"}", false)))
     }
-    if act == "library" || act == "catalog" {
+    if act == "library" {
         let ddir = std.sync.Shared.with_mutex(handle.shared, { mut st => st.config.download_dir.clone() })
         let entries = torr.catalog.scan_library(ddir)
         return .Some(push_rpc_ok(id_raw, wrap_tool_text(torr.catalog.render_catalog_json(ddir, entries), false)))
     }
-    if act == "config_get" || (act == "config" && mcp_arg_str(params_c, "key").is_empty()) {
-        let cfg = std.sync.Shared.with_mutex(handle.shared, { mut st => st.config.clone() })
-        return .Some(push_rpc_ok(id_raw, wrap_tool_text(cfg.to_json(), false)))
-    }
-    if act == "config_set" || act == "config" {
+    if act == "config" {
         let k = mcp_arg_str(params_c, "key")
-        let v1 = mcp_arg_str(params_c, "val")
-        let v = if !v1.is_empty() { v1 } else { mcp_arg_str(params_c, "value") }
         let cfg = std.sync.Shared.with_mutex(handle.shared, { mut st => st.config.clone() })
+        if k.is_empty() {
+            return .Some(push_rpc_ok(id_raw, wrap_tool_text(cfg.to_json(), false)))
+        }
+        let v = mcp_arg_str(params_c, "val")
         torr.config.apply_kv_with_home(mut cfg, k, v, ctx.home_dir)
         handle.send_cmd(torr.engine.EngineCmd.UpdateConfig { config: cfg.clone() })
         let _ = try { std.sys.Fs.write_atomic(ctx.config_path, cfg.to_toml())?; true } catch { _ => false }
@@ -284,7 +262,7 @@ pub fn handle_mcp_inproc(
         let txt = torr.http.render_stats_json(snap, ctx, cfg)
         return .Some(push_rpc_ok(id_raw, wrap_tool_text(txt, false)))
     }
-    if act == "devices" || act == "cast_devices" {
+    if act == "devices" {
         let txt = torr.sys.discover_cast_devices_json(700i32)
         return .Some(push_rpc_ok(id_raw, wrap_tool_text(txt, false)))
     }
@@ -333,7 +311,7 @@ pub fn handle_mcp_inproc(
         }
     }
     if act == "cast_control" {
-        let cmd_str = if is_unified { mcp_arg_str(params_c, "command") } else { mcp_arg_str(params_c, "action") }
+        let cmd_str = mcp_arg_str(params_c, "command")
         let out = std.bytes.Bytes.with_capacity(128u64)
         out.push_str("{\"action\":")
         torr.sys.push_json_str(mut out, cmd_str)
