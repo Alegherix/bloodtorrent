@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#08080a">
+<meta name="theme-color" content="#050102">
 <meta name="description" content="Native BitTorrent client, instant video &amp; audio streamer, and CastV2 TV player built in Blood. 1.7 MB engine, 8.9x faster than Transmission, 0 idle ports.">
 <meta name="robots" content="index,follow,max-image-preview:large">
 <link rel="canonical" href="https://bloodtorrent.com/">
@@ -14,19 +14,19 @@
 <meta property="og:locale" content="en_US">
 <meta property="og:url" content="https://bloodtorrent.com/">
 <meta property="og:title" content="BloodTorrent - Drop a magnet. Stream or download.">
-<meta property="og:description" content="Native macOS BitTorrent client, Metal GPU app, CastV2 TV streamer, TUI &amp; single-tool MCP server in Blood. 1,057 MiB/s, 1.7 MB engine, 0 idle ports.">
-<meta property="og:image" content="https://bloodtorrent.com/og.png?v=2">
+<meta property="og:description" content="Native macOS BitTorrent client, Metal GPU app, CastV2 TV streamer, TUI and single-tool MCP server written in Blood. 1,057 MiB/s, 1.7 MB engine, 0 idle ports.">
+<meta property="og:image" content="https://bloodtorrent.com/og.png?v=3">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:type" content="image/png">
-<meta property="og:image:alt" content="BloodTorrent native macOS BitTorrent client showing video, FLAC audio, EPUB book, and ISO downloads alongside 1,057 MiB/s M5 Max benchmarks">
+<meta property="og:image:alt" content="BloodTorrent written in Blood: 1,057 MiB/s native BitTorrent client, Metal GPU macOS app, CastV2 TV streamer, 1.7 MB engine, 0 idle ports">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@illyism">
 <meta name="twitter:creator" content="@illyism">
 <meta name="twitter:title" content="BloodTorrent - Drop a magnet. Stream or download.">
-<meta name="twitter:description" content="1.7 MB native Blood BitTorrent client, Metal GPU Mac app &amp; CastV2 TV streamer. 8.9x faster than Transmission, 1% stream CPU, 0 idle ports.">
-<meta name="twitter:image" content="https://bloodtorrent.com/og.png?v=2">
-<meta name="twitter:image:alt" content="BloodTorrent native macOS BitTorrent client and 1,057 MiB/s M5 Max benchmark">
+<meta name="twitter:description" content="1.7 MB native Blood BitTorrent client, Metal GPU Mac app and CastV2 TV streamer. 8.9x faster than Transmission, 1% stream CPU, 0 idle ports.">
+<meta name="twitter:image" content="https://bloodtorrent.com/og.png?v=3">
+<meta name="twitter:image:alt" content="BloodTorrent written in Blood: 1,057 MiB/s native macOS BitTorrent client">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3Cmask id='m'%3E%3Crect width='32' height='32' fill='%23fff'/%3E%3Cpolygon points='12.5,12.5 22.8,18.4 12.5,24.3' fill='%23000'/%3E%3C/mask%3E%3C/defs%3E%3Cg mask='url(%23m)'%3E%3Cpath fill='%23ff384c' d='M16 2 C16 2 6 13.5 6 20.2 A10 10 0 0 0 26 20.2 C26 13.5 16 2 16 2 Z'/%3E%3Cpath fill='%23e5192e' d='M16 2 C16 2 6 13.5 6 20.2 A10 10 0 0 0 16 30.2 L15 11 Z'/%3E%3Cpath fill='%23b80d22' d='M16 30.2 A10 10 0 0 0 26 20.2 L15 11 Z' opacity='.45'/%3E%3C/g%3E%3C/svg%3E">
 <title>BloodTorrent - Fast Native BitTorrent Client for macOS</title>
@@ -43,8 +43,8 @@
   "downloadUrl": "https://github.com/Illyism/bloodtorrent/releases/latest",
   "codeRepository": "https://github.com/Illyism/bloodtorrent",
   "license": "https://opensource.org/licenses/MIT",
-  "image": "https://bloodtorrent.com/og.png?v=2",
-  "screenshot": "https://bloodtorrent.com/og.png?v=2",
+  "image": "https://bloodtorrent.com/og.png?v=3",
+  "screenshot": "https://bloodtorrent.com/og.png?v=3",
   "isAccessibleForFree": true,
   "offers": {
     "@type": "Offer",
@@ -67,273 +67,274 @@
 }
 </script>
 <style>
-:root{--bg:#08080a;--white:#f5f5f5;--dim:#a6a6ae;--faint:#898992;--line:#1f2024;--accent:#ff4454;--ink:#e5283b;--mono:"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace;--sans:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Arial,sans-serif}
+:root{
+ --black:#050102; --dark:#0c0204; --red:#ff392c; --light:#ff584c; --faint:#9a8284; --muted:#c3afb0; --bone:#f3e6e4; --line:#2e0d11;
+ --sans:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Arial,sans-serif;
+ --mono:"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+ --serif:"Times New Roman",Baskerville,Georgia,serif;
+ --glow:0 0 6px #ff372b60,0 0 28px #ff25114f;
+}
 *{box-sizing:border-box}
 body,h1,h2,h3,p,figure,pre{margin:0}
-html{scroll-padding-top:40px;scroll-behavior:smooth}
-body{position:relative;isolation:isolate;background:var(--bg);color:var(--white);font:16px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
-body:before{content:"";inset:0;position:absolute;pointer-events:none;z-index:-1;opacity:.038;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='175' height='175'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")}
-::selection{background:#fc4855;color:#08080a}
-a{color:inherit;text-decoration:none}
-button,input{font:inherit;color:inherit;cursor:pointer}
-button{border:0;padding:0;background:none}
-button,a{touch-action:manipulation;transition:color .16s,background-color .16s,border-color .16s}
-button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid #ff6972;outline-offset:4px}
+html{background:var(--black);color:var(--bone);scroll-behavior:smooth;scroll-padding-top:30px}
+body{font:16px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
 [hidden]{display:none!important}
-.icon{display:inline-block;flex:none;width:1em;height:1em;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}
-.defs{position:absolute;width:0;height:0;overflow:hidden}
-.wrap{width:min(1080px,calc(100% - 104px));margin-inline:auto}
-.row{display:flex;align-items:center}
-.header{justify-content:space-between;height:90px;width:min(1260px,calc(100% - 144px));margin:auto}
-.brand{gap:8px;font-size:27px;line-height:1;font-weight:720;letter-spacing:-1.12px}
-.brand svg{width:32px;height:32px}
-nav{font-size:14px;letter-spacing:-.15px;font-weight:500;gap:33px;color:var(--dim)}
-nav a:hover,footer a:hover{color:white}
-.start{background:#f3f3f4;color:#101013;gap:11px;padding:9px 15px;border-radius:7px;font-size:13px;font-weight:520}
-.start .icon{width:15px;height:15px;stroke-width:2}
-nav .start:hover{background:#dddde1;color:black}
-.hero{text-align:center;padding:44px 0 114px}
-h1,h2{font-weight:550;letter-spacing:-.032em;word-spacing:.02em;line-height:1.06;text-wrap:balance}
-h1{font-size:clamp(45px,5.43vw,85px);padding-inline:12px}
-.period{color:var(--accent)}
-.subhead{color:#aaaab3;margin:18px auto 0;font-size:20px;line-height:1.45;letter-spacing:-.22px;text-wrap:balance}
-.segment{display:inline-flex;justify-content:center;gap:3px;background:#09090b;border:1px solid #28282c;border-radius:11px;padding:4px;max-width:100%}
-.segment button{font-size:14px;font-weight:500;letter-spacing:-.1px;border-radius:7px;height:33px;display:flex;justify-content:center;align-items:center;color:var(--dim);gap:9px;padding:0 21px}
-.segment .icon{width:16px;height:16px}
-.segment button:hover{color:#fff;background:#141416}
-.segment [aria-selected=true]{color:#fff;background:#262629;box-shadow:inset 0 0 0 1px #ffffff08,0 1px 3px #0003}
-.modes{margin:32px 0 19px}
-.modes button{min-width:100px}
-.window{width:min(900px,calc(100% - 80px));margin:auto;border:1px solid #38383d;border-radius:14px;box-shadow:0 24px 65px #000a,0 3px 9px #0008;overflow:hidden;background:#111114;position:relative;text-align:left;isolation:isolate}
-.titlebar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:45px;padding:0 17px;background:#19191d;box-shadow:inset 0 1px 0 #ffffff08}
-.lights{display:flex;gap:8px}
-.lights i{width:11px;height:11px;background:#ff5f57;border-radius:50%}
-.lights i:nth-child(2){background:#febc2e}
-.lights i:nth-child(3){background:#28c840}
-.title{font-size:13px;font-weight:550;letter-spacing:-.1px;color:#dedee4;gap:6px}
-.title .icon{color:#a1a1ac;width:16px;height:16px}
-.cast{justify-self:end;color:#dedee5;font-size:13px;font-weight:500;gap:7px;height:32px;padding:0 6px;border-radius:5px}
-.cast .icon:first-child{color:var(--accent);width:17px;height:17px;stroke-width:1.8}
-.cast .icon:last-child{color:#adadb5;width:14px;height:14px}
-.cast.local .icon:first-child{color:#babac3}
-.cast:hover,.cast[aria-expanded=true]{background:#323237}
-.screen{position:relative;height:clamp(310px,28vw,396px);background:#101013}
-.screen>canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center}
-.scene{cursor:pointer}
-.controls{position:absolute;bottom:0;left:0;right:0;padding:42px 24px 15px;color:white;background:linear-gradient(0deg,rgba(4,4,6,.94),rgba(6,5,7,.76) 43%,transparent);text-shadow:0 1px 2px #08080a99;pointer-events:none}
-.controls *{pointer-events:auto}
-.slider{height:25px;position:relative;display:flex;align-items:center}
-input[type=range]{margin:0;appearance:none;-webkit-appearance:none;width:100%;height:22px;background:transparent;--rail:linear-gradient(90deg,var(--accent) 0 var(--at),#ffffff80 var(--at) var(--buffer),#ffffff45 var(--buffer) 100%)}
-input::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:var(--rail)}
-input::-webkit-slider-thumb{appearance:none;width:11px;height:11px;margin-top:-3.5px;background:#fff;border-radius:50%;box-shadow:0 0 3px #0005}
-input::-moz-range-track{height:4px;border-radius:4px;background:var(--rail)}
-input::-moz-range-thumb{width:11px;height:11px;background:#fff;border:none;border-radius:50%}
-.transport{gap:14px;margin:1px -5px 0}
-.iconbtn{display:grid;place-items:center;width:32px;height:32px;border-radius:5px}
-.iconbtn .icon{height:20px;width:20px;stroke-width:1.9}
-.iconbtn:hover,.iconbtn[aria-pressed=true]{color:#fff;background:#ffffff26}
-.play .icon{width:21px;height:21px}
-.time{font:12px var(--mono);font-variant-numeric:tabular-nums;display:flex;gap:8px;align-items:center}
-.duration,.slash{color:#b2b2b9}
-.grow{flex:1}
-.quality{font:600 11px/1 var(--mono);letter-spacing:.01em;border:1px solid #ffffff90;padding:3px 5px;border-radius:4px;color:#f3f3f4}
-.popover{position:absolute;z-index:3;right:12px;top:40px;width:220px;padding:7px;background:#1b1b20;border:1px solid #414146;border-radius:10px;box-shadow:0 8px 28px #09090a77}
-.popover small{color:#9999a2;display:block;font-size:12px;margin:4px 8px 6px}
-.popover button{width:100%;padding:8px;border-radius:5px;gap:9px;font-size:14px;color:#e2e2e6}
-.popover button:hover{background:#343438}
-.popover button[aria-pressed=true]:after{margin-left:auto;content:"✓";color:var(--accent)}
-#caption{position:absolute;pointer-events:none;bottom:96px;left:50%;transform:translateX(-50%);font-weight:500;text-align:center;background:#09090ac9;padding:2px 8px;border-radius:3px;width:max-content;max-width:90%}
-#native:fullscreen,#native.expanded{display:flex;flex-direction:column;border:0;border-radius:0;width:100%;height:100%;max-width:none;background:#08080a}
-#native.expanded{position:fixed;inset:0;z-index:10}
-#native:fullscreen .screen,#native.expanded .screen{height:auto;flex:1}
-#native:fullscreen canvas,#native.expanded canvas{object-fit:contain}
-#native:fullscreen .controls,#native.expanded .controls{background:linear-gradient(0deg,#060607ea,transparent)}
-.tags{display:flex;align-items:center;justify-content:center;gap:18px;margin:32px auto 0;position:relative}
-mark{display:inline-block;padding:2px 6px;color:#030304;background:var(--ink);line-height:1.2;font:750 13px/1.32 var(--mono);letter-spacing:.012em;border-radius:2px}
-.tags a{display:flex;align-items:center}
-.tags a:hover mark{background:#ff5261}
-.tags a+a:before{content:"";height:11px;width:1px;transform:skew(-25deg);background:#44444e;margin-right:18px}
-.mono,code,pre,kbd,.terminal{font-family:var(--mono)}
-.terminal{font-size:14px;line-height:1.65}
-.terminal .title{font:13px var(--mono)}
-.terminal .screen{padding:32px 36px;display:flex;flex-direction:column;justify-content:center}
-.terminal:focus-visible{outline:1px solid #818188;outline-offset:3px}
-.termhead{gap:14px;border-bottom:1px solid #343438;padding-bottom:15px;margin-bottom:20px}
-.termhead mark{font-size:18px;padding:1px 10px}
-.termhead span{color:var(--dim)}
-.termfile{justify-content:space-between}
-.dim{color:var(--dim)}
-.pieces{height:21px;margin:11px 0 12px;background:repeating-linear-gradient(90deg,transparent 0 7px,#101013 7px 10px),linear-gradient(90deg,var(--accent) 0 var(--at),#a33943 var(--at) var(--buffer),#37373c var(--buffer) 100%)}
-.termstats{gap:20px;color:#b6b6bf;font-size:13px}
-.termstrip{display:flex;align-items:center;gap:14px;color:#fafafa;border:1px solid #5d272e;margin:29px 0 14px;padding:10px 12px;background:#251115}
-.termstrip .icon{color:var(--accent);width:19px;height:19px}
-.termstrip button{color:var(--accent)}
-.termstrip button:hover,.keyrow button:hover{text-decoration:underline}
-.keyrow{gap:24px;color:var(--dim);font-size:13px}
-kbd{color:var(--accent)}
-.cli .screen{gap:30px}
-.example p{font-size:13px;color:var(--dim);margin-bottom:8px}
-.snippet{line-height:1.6;display:flex;align-items:center;gap:12px;background:#17171b;border:1px solid #2e2e32;border-radius:7px;padding:12px 15px}
-.snippet code{color:#eaeaef;font-size:14px;text-align:left;overflow-wrap:anywhere;min-width:0;flex:1}
-.prompt,.red{color:var(--accent)}
-.copy{color:#bdbdc6;flex:none;width:33px;height:33px;border-radius:5px;display:grid;place-items:center}
-.copy .icon{width:17px;height:17px}
-.copy:hover{color:white;background:#333337}
-.toast{z-index:50;position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#27272b;border:1px solid #45454c;color:#fff;font-size:14px;padding:9px 16px;box-shadow:0 4px 12px #0006;border-radius:7px;white-space:nowrap}
-.split{border-top:1px solid var(--line);display:grid;grid-template-columns:29% minmax(0,1fr);gap:5%;padding-block:86px 98px}
-h2{font-size:clamp(34px,3.3vw,50px);letter-spacing:-.034em}
-.intro p{color:var(--dim);font-size:16px;line-height:1.58;letter-spacing:-.1px;margin-top:20px;max-width:282px}
-.intro mark{font-size:15px}
-.footnote{color:#9898a2;font:12px/1.7 var(--mono);display:block;margin-top:22px}
-.tabs{display:flex;align-items:center;gap:28px}
-.tabs button{position:relative;color:var(--dim);font:14px/1.5 var(--mono);letter-spacing:.055em;padding:6px 0 10px;border-bottom:1px solid #48484f}
-.tabs button:hover,.tabs [aria-selected=true]{color:#fff}
-.tabs [aria-selected=true]:after{content:"";position:absolute;inset:auto 0 -1px;background:var(--ink);height:3px}
-.bench{font:14px/1.5 var(--mono);font-variant-numeric:tabular-nums;letter-spacing:-.025em}
-.metric{display:grid;grid-template-columns:1.38fr 2fr .9fr .82fr;align-items:center;gap:12px;min-height:54px}
-.metric .name{color:#e5e5eb}
-.metric.lead .name,.metric.lead>:nth-last-child(2){color:var(--accent)}
-.metric>:last-child,.metric>:nth-last-child(2){text-align:right}
-.legend{color:var(--faint);font-size:13px;margin-top:12px;min-height:46px}
-.bars{display:grid;gap:4px}
-.bars i{display:block;height:11px;background:repeating-linear-gradient(128deg,#878790 0 1.5px,#212125 1.5px 3.5px)}
-.metric.lead .bars i{background:repeating-linear-gradient(128deg,var(--ink) 0 2px,#671922 2px 3.5px)}
-.bars.pair i:first-child{background:repeating-linear-gradient(128deg,var(--ink) 0 2px,#671922 2px 3.5px)}
-.bars.pair i+i{background:repeating-linear-gradient(128deg,#878790 0 1.5px,#212125 1.5px 3.5px)}
-.metric .sub{font-size:12px;color:var(--faint);display:block;margin-top:2px}
-.metric.lead .sub{color:var(--accent)}
-.details,details{margin-top:20px;border-top:1px solid var(--line);padding-top:16px;font-size:13px;line-height:1.7;color:var(--dim)}
-summary{cursor:pointer;color:#c5c5ce;width:fit-content}
-summary:hover{color:white}
-.detail-row{display:grid;gap:12px;grid-template-columns:1.6fr 1fr 1fr;padding-top:10px}
-.detail-row span+span{text-align:right}
-.engine{padding-bottom:80px}
-.engine .intro h2{max-width:6em}
-.features{display:grid;grid-template-columns:1fr 1fr;column-gap:44px;row-gap:42px}
-.features .icon{height:25px;width:25px;color:var(--accent);stroke-width:1.6}
-h3{font-size:20px;line-height:1.35;font-weight:550;letter-spacing:-.45px;margin:14px 0 9px}
-.features p{font-size:15px;color:#aaaab2;line-height:1.62;letter-spacing:-.12px}
-.features code{font-size:.9em;color:#ccc}
-.setup{text-align:center;padding:87px 0 96px;border-top:1px solid var(--line)}
-.setup .segment{margin-top:31px}
-.setup-panel{max-width:666px;margin:22px auto 0}
-.setup-panel p{margin:15px auto 0;color:var(--dim);font-size:14px;text-wrap:balance}
-.setup-panel .snippet{background:#101013}
-.faq{padding:72px 0 84px}
-.split>*,.faq-list,.faq-list details{min-width:0}
-.faq-list details{margin-top:0;padding:18px 0;border-top:1px solid var(--line)}
-.faq-list details:first-child{border-top:0;padding-top:0}
-.faq-list summary{width:100%;font-size:17px;font-weight:540;letter-spacing:-.25px;color:#eeeef4;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:16px}
-.faq-list summary::-webkit-details-marker{display:none}
-.faq-list summary:after{content:"+";font:500 18px/1 var(--mono);color:var(--faint)}
-.faq-list details[open] summary:after{content:"-";color:var(--accent)}
-.faq-list p{margin-top:10px;font-size:15px;line-height:1.62;color:#aaaab2;max-width:62ch;overflow-wrap:anywhere}
-.faq-list code{font-size:.9em;color:#d6d6df;overflow-wrap:anywhere}
-footer.wrap{padding:32px 0 48px;border-top:1px solid var(--line);gap:18px;color:var(--faint);font-size:13px}
-footer .brand{font-size:22px;color:#ddd}
-footer .brand svg{width:25px;height:25px}
-footer .up{margin-left:auto;gap:6px}
-@media(max-width:1000px){
-.wrap{width:calc(100% - 80px)}
-.header{width:calc(100% - 90px)}
-.split{grid-template-columns:1fr;gap:32px;padding-block:68px}
-.intro p,.engine .intro h2{max-width:100%}
-.intro p{margin-top:12px}
-.footnote{margin-top:10px}
-.subhead{font-size:18px}
-.hero{padding:40px 0 82px}
-.tags{gap:10px}.tags a+a:before{margin-right:10px}
-mark{font-size:12px}
+button,input,summary{font:inherit;color:inherit}
+button,summary,a{cursor:pointer;-webkit-tap-highlight-color:transparent}
+button{padding:0;border:0;background:none}
+a{text-decoration:none;color:inherit}
+button,a,summary{transition:color .18s,background-color .18s,border-color .18s,box-shadow .18s}
+:focus-visible{outline:2px solid var(--light);outline-offset:4px}
+::selection{background:#9c1519;color:white}
+code,kbd,pre,.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+svg{display:block;flex:none;width:1em;height:1em}
+.icon{stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.defs{height:0;width:0;position:absolute}
+.flex,.brand,.btn,.tabs button,.smallBtn,.cast,.navlinks,.navlinks a,.github,.pill,.copy,.controls button{display:flex;align-items:center;gap:8px}
+.space{justify-content:space-between}
+.red{color:var(--light)}
+.shell{width:min(1120px,88%);margin-inline:auto}
+.mini{font:11px/1.45 var(--mono);letter-spacing:.08em;text-transform:uppercase}
+.header{position:relative;z-index:6;background:#080203;border-bottom:1px solid #391014}
+.nav{height:68px;width:min(1280px,90%);margin:auto;display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+.brand{justify-self:start;font:600 17px/1 var(--serif);letter-spacing:-.035em;color:#fff2ee;gap:7px}
+.ruby{width:32px;height:34px;filter:drop-shadow(0 0 9px #ff302644);margin-left:-4px}
+.navlinks,.actions{font-size:14px;font-weight:500;color:#dbcaca;gap:36px}
+.actions{justify-self:end;gap:26px}
+.github svg{font-size:17px}
+.github .out{font-size:13px;color:var(--faint);margin-left:-4px}
+.navlinks a:hover,.github:hover,.textlink:hover,.footerlinks a:hover{color:var(--light)}
+.btn{font:600 14px/1 var(--sans);border-radius:6px;justify-content:center;border:1px solid #74302e;padding:11px 17px;gap:10px}
+.btn svg{font-size:16px;stroke-width:2}
+.primary{background:#ff4033;border-color:#ff5849;color:#180301;box-shadow:inset 0 1px #ffffff30,0 0 17px #f21e101c}
+.primary:hover{background:#ff6655;box-shadow:0 0 20px #fb251342}
+.menu{display:none}
+.hero{position:relative;text-align:center;background:radial-gradient(ellipse 76% 53% at 50% 48%,#20020480,transparent 92%);padding-bottom:66px}
+.seascape{--cap:min(10.7vw,162px);--gap:clamp(46px,3.95vw,68px);--wide:min(74vw,1120px);--sea:clamp(145px,11.8vw,200px);position:relative;height:calc(var(--gap) + var(--cap) + var(--sea));overflow:hidden;isolation:isolate}
+.sky,.foam,.grain{display:block;position:absolute;width:100%;left:0;pointer-events:none}
+.sky{top:0;height:calc(var(--gap) + var(--cap) + 1px);mask-image:linear-gradient(transparent,#000 48%);background:radial-gradient(ellipse 53% 110% at 50% 108%,#9b1112,#470208 55%,transparent 100%)}
+.foam{top:calc(var(--gap) + var(--cap));height:var(--sea);filter:blur(.6px) drop-shadow(0 1px 4px #e9242019);mask-image:linear-gradient(#000 24%,transparent 97%)}
+.grain{inset:0;height:100%;opacity:.075;background:repeating-linear-gradient(transparent 0px 2px,#130103 2px 3px);mix-blend-mode:multiply}
+.monument{position:absolute;left:50%;top:var(--gap);transform:translateX(-50%);width:var(--wide);height:var(--cap);color:#ff3629;filter:drop-shadow(0 0 5px #ff2017ac) drop-shadow(0 0 26px #ff110d83)}
+.monument span{font:400 200px/1 var(--serif);position:absolute;left:0;top:0;transform-origin:0 0;letter-spacing:-.016em;white-space:nowrap;-webkit-text-stroke:2.6px currentColor;opacity:0}
+.horizon{position:absolute;top:calc(var(--cap) + var(--gap));left:0;right:0;height:1px;box-shadow:0 0 11px 1px #ff171230;background:linear-gradient(90deg,transparent,#a1262188 28%,#fa231896,#a1262188 72%,transparent)}
+.pitch{position:relative;margin-top:calc(-1 * clamp(49px,4.55vw,75px));padding-inline:14px}
+.pitch h2{font:normal clamp(30px,2.75vw,44px)/1.08 var(--serif);letter-spacing:-.039em;color:#fff2ef;text-shadow:0 2px 12px #000}
+.pitch p{font-size:16px;line-height:1.5;color:#c4aaab;margin:9px auto 0;letter-spacing:.003em}
+.pitch p a{color:#fff0ee}
+.demo{width:min(912px,90%);margin:17px auto 0;position:relative}
+.tabs{display:flex;align-items:center;justify-content:center;gap:23px}
+.tabs button{font-size:14px;line-height:1;font-weight:500;justify-content:center;min-height:43px;position:relative;color:#b59d9f;padding:0 8px;white-space:nowrap}
+.tabs button:after{position:absolute;content:'';left:0;right:0;bottom:-1px;height:2px}
+.tabs .icon{font-size:17px}
+.tabs button[aria-selected=true]{color:#fff1ed}
+.tabs button[aria-selected=true] svg{color:var(--light)}
+.tabs button[aria-selected=true]:after{background:var(--red);box-shadow:0 0 12px #ff251a99}
+.tabs button:hover{color:#fff}
+.tabs small{font-size:11px;margin-left:-3px;color:#b4989b}
+.window{position:relative;text-align:left;box-shadow:0 22px 50px #0009,0 0 64px #da111616,inset 0 1px #e9c7bb18;border:1px solid #563537;border-radius:14px;background:linear-gradient(150deg,#1d1618,#100e10 54%);overflow:hidden;color:#f4eded;font:13px/1.25 var(--sans);min-height:312px}
+.bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;height:56px;padding:0 19px;gap:12px;background:#231b1d80;border-bottom:1px solid #ffffff14}
+.lights{display:flex;gap:7px;margin-right:10px}
+.lights i{width:11px;height:11px;border-radius:100%;background:#ff5e58}
+.lights i:nth-child(2){background:#ffbe2e}
+.lights i:last-child{background:#28c840}
+.appname{font-weight:600;gap:5px;font-size:13px}
+.appname svg{width:20px;height:20px}
+.segment{display:flex;background:#100d0e;border-radius:7px;border:1px solid #ffffff1a;padding:2px}
+.segment button,.cast,.smallBtn{border-radius:5px;font-size:12px;font-weight:500}
+.segment button{padding:5px 14px;color:#b1a9ac;border:1px solid transparent}
+.segment button[aria-pressed=true]{background:#342e30;border-color:#ffffff24;color:white;box-shadow:0 1px 3px #0009}
+.cast,.smallBtn{background:#ffffff09;border:1px solid #ffffff1c;justify-content:center;height:30px;padding:0 10px;white-space:nowrap}
+.cast .icon{width:15px;height:15px}
+.cast:hover,.smallBtn:hover,.segment button:hover{background:#ffffff15}
+.cast[aria-expanded=true],.cast.remote{color:#ff7972;border-color:#ca403b88;background:#ff362111}
+.device{justify-self:end;gap:12px}
+.downspeed{font-size:12px;color:var(--light);gap:3px;font-variant-numeric:tabular-nums}
+#devices{position:absolute;top:48px;right:15px;z-index:4;padding:7px;width:214px;border-radius:11px;border:1px solid #ffffff28;background:#281f21f5;backdrop-filter:blur(20px);box-shadow:0 14px 50px #000}
+#devices small{display:block;color:#c0acb0;margin:6px 9px;font-size:11px}
+#devices button{padding:10px;width:100%;border-radius:5px;gap:10px;text-align:left}
+#devices svg{font-size:16px}
+#devices button:hover{background:#ffffff12}
+#devices [aria-pressed=true]{color:#ff6f64}
+#devices [aria-pressed=true]:after{content:'✓';margin-left:auto}
+.inLibrary .transfer{min-height:85px}.queue{padding:0 20px;background:#08060840}
+.transfer{display:grid;grid-template-columns:38px minmax(250px,1fr) minmax(120px,22%) 100px;gap:13px;align-items:center;min-height:64px}
+.transfer+.transfer{border-top:1px solid #ffffff10}
+.art{display:grid;place-items:center;width:37px;height:37px;border-radius:9px;background:linear-gradient(145deg,#4d2021,#240f13);box-shadow:inset 0 0 0 1px #f7493b40;color:#ff5a50;font-size:21px}
+.filetitle{font-weight:550;min-width:0}
+.filename{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.004em}
+.extension{font:10px/1.35 var(--mono);color:#d0c2c3;border:1px solid #ffffff20;padding:2px 6px;border-radius:4px;white-space:nowrap}
+.meta,.state{font-size:12px;color:#c0b5b7;margin-top:4px}
+.state{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.progress{height:3px;margin-top:7px;border-radius:2px;background:#423235}
+.progress i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#c41926,#ff483e);box-shadow:0 0 8px #ff2e273b}
+.completed .progress i{opacity:.62}
+.completed .state{color:#d5c3c5}
+.smallBtn{min-width:100px;justify-self:end;gap:6px}
+.smallBtn .icon{font-size:13px}
+.smallBtn.hot{background:#ee342c;border-color:#ff493b;color:#fff;font-weight:600}
+.smallBtn.hot:hover{background:var(--light)}
+.signal{display:flex;gap:3px;height:12px;align-items:center;color:var(--light)}
+.signal i{width:2px;background:currentColor;height:100%;animation:equalizer .65s ease-in-out infinite alternate}
+.signal i:nth-child(2n){animation-delay:-.5s}
+.signal i:nth-child(3n){animation-delay:-.25s}
+@keyframes equalizer{to{transform:scaleY(.18)}}
+.proofs{display:flex;justify-content:center;align-items:center;gap:30px;position:relative;margin:25px auto 0;color:#d0babc}
+.proofs a{gap:8px;justify-content:center;white-space:nowrap;font-size:12px;letter-spacing:.055em}
+.proofs a:hover{color:white}
+.proofs svg{font-size:16px;color:var(--light)}
+.proofs b{background:#632326;width:3px;height:3px;transform:rotate(45deg)}
+.terminal{background:linear-gradient(155deg,#1b090b,#0b0304);font:14px/1.6 var(--mono)}
+.terminal .bar{color:#f1c6c3;font-size:12px;height:48px}
+.console{padding:17px 28px}
+.screenline{display:grid;grid-template-columns:30px 1fr 100px 80px;gap:9px;padding:8px 0;color:#dfc4c4;text-align:left;width:100%}
+.screenline.active,.screenline:hover{color:var(--light);background:#ff372719;text-shadow:var(--glow)}
+.screenline span:last-child{text-align:right}
+.console .mini{color:var(--light)}
+.controls{gap:20px;border-top:1px solid var(--line);padding-top:14px;margin-top:16px;font-size:12px;flex-wrap:wrap}
+.controls button:hover,.controls kbd,.prompt{color:var(--light)}
+.controls kbd{padding:0 5px;border:1px solid #773031;border-radius:3px}
+.example+.example{border-top:1px solid #381317;margin-top:12px;padding-top:12px}
+.example p{font:14px/1.5 var(--sans);color:#c1a7a7}
+.snippet{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;line-height:1.6;min-height:39px}
+.snippet code{flex:1;min-width:0;overflow-wrap:anywhere;color:#ff9689}
+.copy{justify-content:center;color:#ead7d6;width:34px;height:34px;border:1px solid #653033;border-radius:5px;flex:none;font-size:16px}
+.copy:hover,.replay:hover{background:#451012;color:#fff}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);padding:12px 20px;background:#300e11;color:white;border:1px solid #99413c;border-radius:6px;box-shadow:0 5px 20px #000;font-size:14px;z-index:12;text-align:center;max-width:90%;width:max-content}
+.chapter{padding-block:76px;border-top:1px solid var(--line)}
+.benchmark{background:radial-gradient(ellipse 70% 32% at 65% 19%,#44060984,transparent),linear-gradient(#0c0204,#060103)}
+.kicker{display:flex;align-items:center;gap:10px;letter-spacing:.12em;color:#ff675b;margin-bottom:18px}
+.kicker:before{content:'';width:19px;height:1px;background:currentColor;box-shadow:var(--glow)}
+h2{font:400 clamp(49px,6.2vw,93px)/.98 var(--serif);letter-spacing:-.04em}
+.heading h2,.hotnumber,.display{transform:scaleX(.78);transform-origin:left;white-space:nowrap;width:max-content;letter-spacing:-.028em}
+.heading{display:flex;align-items:flex-end;justify-content:space-between;gap:20px;position:relative}
+.heading>div{min-width:0}
+.heading h2{font-size:min(7.6vw,104px);width:100%;color:#ff4336;text-shadow:var(--glow)}
+.method{color:var(--muted);margin:14px 0 32px;font-size:15px}
+.method a{border-bottom:1px solid #6f3533;color:var(--bone)}
+.replay{font:500 14px var(--sans);flex:none;margin-bottom:9px;background:#260709;border-color:#a63430;color:#fff0ea;min-height:43px}
+.replay svg{color:var(--light);width:18px;height:18px}
+.race{position:relative;background:radial-gradient(ellipse at 0% 45%,#44080a7a,transparent 72%),#0d0305ac;border:1px solid #652324}
+.racehead,.proofline{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#dcaca9;font:12px/1.4 var(--mono);letter-spacing:.05em}
+.racehead{padding:15px 26px;border-bottom:1px solid #552024}
+.racehead span:last-child{color:var(--light)}
+.dot{display:inline-block;border-radius:100%;width:6px;height:6px;background:currentColor;box-shadow:0 0 9px 1px currentColor}
+.racegrid{display:grid;grid-template-columns:29% 1fr}
+.stopwatch{position:relative;display:flex;flex-direction:column;justify-content:center;padding:20px 0 20px 27px;border-right:1px solid #582021;overflow:hidden;color:var(--red)}
+.stopwatch:before,.hardware:before{content:'';position:absolute;inset:0;background:repeating-linear-gradient(transparent 0 2px,#d8222210 2px 3px);pointer-events:none}
+.hotnumber,.display{font:normal min(12vw,161px)/.84 var(--serif);transform:scaleX(.81);text-shadow:var(--glow);letter-spacing:-.055em;width:100%}
+.display{font-size:min(6.3vw,83px);margin-top:8px;letter-spacing:-.04em}
+.stopwatch .mini{color:#e3b7b5;margin:17px 0 0 5px}
+.lanes{padding:16px 30px 20px;min-width:0}
+.lane{padding:12px 0}
+.lanerow{display:grid;grid-template-columns:1fr auto 105px;align-items:baseline;gap:24px;color:#d4babc;font:15px/1 var(--mono)}
+.lanerow b{font:500 16px/1.1 var(--sans);color:var(--bone)}
+.lanerow small{font:12px/1 var(--mono);color:#ae8c90;margin-left:8px}
+.lanerow time{text-align:right;color:#eddcda;font-size:22px;letter-spacing:-.04em}
+.ticks{position:relative;height:14px;margin-top:9px;background:#341518;mask-image:repeating-linear-gradient(90deg,#000 0 6px,transparent 6px 8px)}
+.ticks i{position:absolute;inset:0;transform-origin:left;background:linear-gradient(90deg,#631619,#b53834)}
+.lane:first-child .ticks i{background:linear-gradient(90deg,#ef1919,#ff4a35 90%,#ff9175)}
+.lane:first-child .lanerow,.lane:first-child b,.lane:first-child time{color:#ff5646;text-shadow:var(--glow)}
+.lane:first-child .wrapticks{filter:drop-shadow(0 0 6px #f9292270)}
+.verification{padding:23px 26px 17px;border-top:1px solid #572024}
+#matrix{width:100%;height:auto;display:block;filter:drop-shadow(0 0 5px #ff322262)}
+.proofline{color:#ff6653;text-shadow:var(--glow);margin-top:13px}
+.proofline strong{font-weight:500}
+.footnote{font-size:13px;line-height:1.6;color:#b09596;margin:15px 0 42px}
+.measurements{border:1px solid #431619;border-radius:15px;background:#130507;overflow:hidden}
+.measureHead{padding:22px 26px;align-items:end;gap:14px}
+.measureHead h3{font-size:20px;letter-spacing:-.025em;font-weight:550}
+.measureHead p,.legend{color:#ba9fa0;font-size:14px}
+.legend{gap:17px;flex-wrap:wrap}
+.legend span{gap:7px}
+.legend i{width:11px;height:6px;border-radius:12px;background:#5f494a}
+.legend span:first-child i,.metric.lead i{background:linear-gradient(90deg,#bb1f23,#ff4841);box-shadow:0 0 8px #ff2a273d,inset 0 1px #ff797955}
+.group{padding:20px 26px;border-top:1px solid #341115}
+.group h3{font-size:17px;line-height:1.3;font-weight:550;margin-bottom:9px;flex-wrap:wrap}
+.group h3 span{font-size:15px;color:#ff6259;font-weight:500}
+.metric{display:grid;grid-template-columns:32% 1fr 142px;gap:24px;align-items:center;min-height:29px;color:#bda5a6;font-size:15px}
+.metric small{color:#ad9394;font-size:13px;margin-left:10px}
+.metric b{font:14px/1.5 var(--mono);text-align:right}
+.metric.lead{color:#f6e9e9}
+.pillbar{height:7px;background:#281618;border-radius:10px}
+.pillbar i{display:block;height:100%;background:#664e4f;border-radius:10px}
+.hardware{position:relative;margin-top:54px;background:radial-gradient(ellipse at 74% 100%,#6804097a,transparent 75%)}
+.binaries{display:grid;grid-template-columns:1.28fr 1fr 1fr 1fr;align-items:end;justify-items:center;border-bottom:1px solid #e62b24;background:linear-gradient(transparent 99%,#ed2a1a19);box-shadow:0 9px 20px -14px #ff321dcc}
+.box{width:calc(min(20vw,240px) * var(--ratio));aspect-ratio:1;position:relative;border:2px solid #f43c32;border-bottom:0;box-shadow:0 0 14px #ff221a4a,inset 0 0 13px #ff261f2b;background:linear-gradient(#5706091a,#95030b22)}
+.box:last-child{border-color:#ff957d;background:repeating-linear-gradient(135deg,#ff645455 0px 1px,transparent 1px 5px),#e6221b;box-shadow:0 0 16px #ff2f1b,0 0 58px #ed1c13,inset 0 0 8px #ff9d7b}
+.binarylabels{display:grid;grid-template-columns:1.28fr 1fr 1fr 1fr;text-align:center;gap:0}
+.binarylabels div{padding-top:19px;line-height:1.3;font:13px/1.3 var(--mono);color:#d8a09c}
+.binarylabels b{display:block;color:#ff5649;text-shadow:var(--glow);font:28px/1.25 var(--mono);margin-top:5px;letter-spacing:-.045em}
+.bundle{text-align:center;margin-top:32px;color:#bda4a4;font-size:15px}
+.bundle strong{color:var(--bone);font-weight:500}
+.architecture h2,.questions h2,.setup h2{font-size:clamp(54px,5.3vw,84px)}
+.four{display:grid;grid-template-columns:repeat(2,1fr);background:#0c0204;border:1px solid #4d171a;margin-top:38px}
+.four article{padding:34px 36px 37px}
+.four article:nth-child(odd){border-right:1px solid #4d171a}
+.four article:nth-child(n+3){border-top:1px solid #4d171a}
+.four h3{font:normal clamp(26px,2.5vw,34px)/1.15 var(--serif);letter-spacing:-.035em;margin:22px 0 10px}
+.four p,details p,.setup p{color:#c4afb0;font-size:16px;line-height:1.6}
+.four svg{font-size:31px;stroke-width:1.5;color:var(--red);filter:drop-shadow(0 0 6px #ff34276e)}
+.four article:hover{background:#1b0406}
+.questions{display:grid;grid-template-columns:35% 1fr;gap:6%}
+.questions h2{max-width:7em}
+details{border-bottom:1px solid #41181a}
+summary{display:flex;align-items:center;justify-content:space-between;gap:20px;font-size:17px;font-weight:500;letter-spacing:-.01em;line-height:1.35;list-style:none;padding:21px 0}
+summary::-webkit-details-marker{display:none}
+summary:hover{color:#ff786e}
+summary:after{content:'+';font:normal 23px/1 var(--mono);color:var(--light)}
+details[open] summary:after{content:'−'}
+details p{font-size:15px;padding:0 26px 23px 0}
+details code,.setup p code{font-size:.93em;color:#ecdbda;overflow-wrap:anywhere}
+.setup{text-align:center;padding-bottom:10px;background:radial-gradient(ellipse at 50% 70%,#33060788,transparent 66%)}
+.setup .tabs{margin:32px 0 0}
+.install{width:min(990px,100%);margin:0 auto 18px;border:1px solid #5a2022;background:#180507;border-radius:8px;text-align:left;padding:16px 20px}
+.install code{color:#ffe5e1}
+.setup p{font-size:14px;margin:8px auto}
+.setup .textlink{color:#ff675b}
+footer{text-align:center}
+footer .seascape{--cap:min(9vw,132px);--wide:min(65vw,926px);--gap:100px;--sea:clamp(100px,12vw,180px)}
+footer .monument{opacity:.92}
+.version{position:relative;color:var(--light);font:27px/1.1 var(--serif);margin:-44px 0 48px;text-shadow:var(--glow)}
+.version a:hover{text-decoration:underline}
+.version .mono{font-size:16px;display:block;margin-bottom:6px}
+.footerlinks{color:#c7aeb0;padding:24px 0 32px;border-top:1px solid var(--line);font-size:13px}
+.footerlinks a{gap:5px}
+@media(max-width:990px){
+.navlinks,.actions{gap:18px}.nav{width:94%}.actions{gap:14px}.navlinks{font-size:13px}
+.brand{font-size:16px}.shell{width:90%}.lanerow{grid-template-columns:1fr auto 90px;gap:12px;font-size:13px}.lanerow time{font-size:19px}.lanes{padding-inline:20px}.stopwatch{padding-left:18px}.stopwatch .mini{font-size:10px}
+.bar{padding:0 13px}.device{gap:7px}.transfer{grid-template-columns:37px minmax(0,1fr) 20% 94px;gap:10px}.smallBtn{min-width:92px}.filetitle{gap:5px}.queue{padding:0 14px}.downspeed{font-size:11px}
+.lights{gap:5px;margin-right:4px}.lights i{height:10px;width:10px}.segment button{padding-inline:10px}.appname{font-size:12px}
+.measureHead{align-items:start;flex-direction:column}.metric{grid-template-columns:39% 1fr 120px;gap:15px}.metric small{margin-left:6px}
+.proofs{gap:20px}.proofs a{font-size:11px}.binarylabels b{font-size:23px}.binarylabels div{font-size:12px}
 }
-@media(max-width:720px){
-.header,.wrap{width:calc(100% - 40px)}
-.header{height:68px}
-.brand{font-size:20px;gap:6px;white-space:nowrap}
-.brand svg{width:24px;height:24px}
-nav{gap:14px;font-size:13px}
-nav a:nth-child(1),nav a:nth-child(2),nav a:nth-child(3){display:none}
-.start{padding:8px 12px;gap:6px;white-space:nowrap}
-.hero{padding:43px 0 70px}
-h1{font-size:clamp(31px,8.5vw,52px);line-height:1.06;letter-spacing:-.035em}
-h1 span:first-child{display:block}
-.subhead{margin:17px auto 0;max-width:390px;padding-inline:18px;font-size:17px;line-height:1.48;letter-spacing:-.29px}
-.segment{gap:2px;border-radius:10px;padding:4px}
-.segment button{min-width:0;font-size:13px;height:33px;gap:7px;padding:0 16px}
-.modes{margin:26px auto 15px}
-.window{width:calc(100% - 32px);border-radius:11px}
-.screen{height:clamp(248px,68vw,322px)}
-.titlebar{height:40px;padding:0 12px}
-.lights{gap:5px}.lights i{width:8px;height:8px}
-.cast{gap:5px;font-size:12px;padding:0 2px;white-space:nowrap}
-.title{font-size:12px}
-.title .icon{display:none}
-.controls{padding:33px 15px 11px}
-.transport{gap:5px}
-.time{font-size:11px;gap:4px;margin-left:4px}
-.iconbtn .icon{width:18px;height:18px}
-.quality{display:none}
-#caption{font-size:13px;bottom:80px}
-.tags{max-width:315px;flex-wrap:wrap;gap:12px 14px;margin-top:27px}
-.tags a+a:before{display:none}
-.terminal{font-size:12px;line-height:1.5}
-.terminal .screen{padding:12px 15px}
-.terminal .title{font-size:12px}
-.termhead{padding-bottom:10px;margin-bottom:12px}
-.termhead mark{font-size:15px}
-.termfile span:last-child{font-size:11px}
-.termstats,.keyrow{font-size:11px;gap:12px}
-.termstrip{margin:20px 0 12px;gap:6px;padding:8px;font-size:11px}
-.pieces{height:14px}
-.cli .screen{gap:18px}
-.snippet{gap:7px;padding:8px 9px}
-.snippet code{font-size:12px}
-.example p{font-size:12px;margin-bottom:6px}
-.split{padding:54px 0 64px;gap:26px}
-.intro p{font-size:15px}
-.tabs{gap:21px}
-.tabs button{font-size:13px}
-.bench{font-size:12px}
-.metric{grid-template-columns:1.1fr 1fr 1fr;gap:5px 8px;padding:12px 0}
-.metric .name{white-space:nowrap}
-.metric .result{font-size:11px}
-.metric .bars{grid-column:1/-1;grid-row:2;gap:3px;margin-top:5px}
-.bars i{height:7px}
-.metric.legend>:nth-child(2){display:none}
-#speed .legend>:first-child{font-size:0}
-#speed .legend>:first-child:after{content:'MiB/s ↑';font-size:12px}
-#speed .legend>:first-child:before{content:'Size × seeders';display:block;font-size:11px}
-.legend{font-size:12px;margin-top:6px;padding-bottom:0;min-height:40px}
-.detail-row,.details,details{font-size:12px}
-.detail-row{gap:5px;grid-template-columns:1fr 1fr 1fr}
-.features{grid-template-columns:1fr;row-gap:28px}
-.features article{display:grid;grid-template-columns:auto 1fr;column-gap:15px}
-.features p{grid-column:2}
-h3{margin:0 0 5px;font-size:19px}
-.features .icon{width:22px;height:22px;margin-top:2px}
-.setup{padding:62px 0 68px}
-.setup .segment{display:flex;margin:25px auto 0;max-width:385px}
-.setup .segment button{padding:0 5px;flex:auto;font-size:12px;gap:5px;white-space:nowrap}
-.setup .segment .icon{display:none}
-footer.wrap{padding:24px 0 36px;gap:12px;font-size:12px}
-footer .brand{font-size:20px}
-footer .brand svg{width:22px;height:22px}
+@media(max-width:810px){
+.nav{display:flex;justify-content:space-between;width:91%;height:64px}.actions{margin-left:auto;gap:18px}.navlinks{display:none}.navlinks.open{display:flex;position:absolute;top:100%;width:100%;left:0;background:#0d0204;border-bottom:1px solid #623133;box-shadow:0 20px 40px #000b;padding:12px 5%;flex-direction:column;align-items:stretch;gap:0;font-size:15px}.navlinks a{padding:12px 0}.menu{display:flex;font-size:24px;padding:4px;margin-right:-4px}
+.seascape{--wide:88vw;--cap:14vw;--gap:55px;--sea:21vw}.pitch{margin-top:-5vw}
+.shell,.demo{width:92%}.appname .apptext,.downspeed{display:none}.appname .ruby{display:none}
+.pitch p{font-size:15px;max-width:450px}.tabs{gap:14px}.tabs button{font-size:13px}.proofs{gap:12px}
+.heading h2{font-size:8.5vw}.lanerow small{display:none}.method{font-size:14px}.measureHead,.group{padding:18px 20px}.metric small{display:block;margin:1px 0;font-size:12px}.metric{padding:4px 0}.questions{display:block}.questions h2{max-width:none;margin-bottom:15px}.four article{padding:26px 24px}.four p{font-size:15px}.chapter{padding-block:55px}.setup{padding-bottom:8px}
 }
-@media(max-width:374px){
-nav a:first-child{display:none}
-.hero{padding-top:32px}
-.segment button{padding:0 10px}
-.modes .icon{width:14px;height:14px}
-.subhead{font-size:16px}
-.time{font-size:10px;margin-left:0}
-.transport{gap:2px}
-.tags{gap:10px;max-width:300px}.tags mark{font-size:11px}
-.terminal .screen{padding-inline:11px}
-.termstats,.keyrow{gap:8px;font-size:10px}
-.tabs{gap:16px}.tabs button{font-size:12px}
-footer.wrap{gap:8px}footer .up{font-size:0}
-footer .up svg{width:16px;height:16px}
+@media(max-width:660px){
+.nav{width:92%;height:60px}.actions{gap:12px}.brand{gap:4px;font-size:15px;letter-spacing:-.045em}.brand .ruby{width:28px;height:29px}.github{font-size:0;gap:0}.github .icon,.github .out{display:none}.github svg{font-size:18px}.primary,.replay{font-size:13px;padding:10px 12px;gap:6px}.primary svg{font-size:14px}
+.hero{padding-bottom:39px}.seascape{--wide:92vw;--cap:16vw;--gap:49px;--sea:26vw}.pitch{margin-top:-5.5vw}.pitch h2{font-size:min(8.4vw,37px);max-width:100%;margin:auto}.pitch h2 span{display:block}.pitch p{font-size:14px;max-width:330px;text-wrap:balance;margin-top:10px;line-height:1.45}.demo{margin-top:18px}
+.tabs{justify-content:center;gap:7px}.tabs button{padding:0 6px;font-size:12px;min-height:42px;gap:6px}.tabs .icon{font-size:15px}.tabs small{font-size:10px}
+.window{border-radius:11px;min-height:378px}.bar{padding:0 10px;gap:5px;display:flex;justify-content:space-between;height:48px}.segment button{font-size:11px;padding:5px 7px}.lights{margin:0;gap:4px}.lights i{width:8px;height:8px}.cast{height:28px;padding:0 7px;font-size:11px;gap:4px}.cast .icon{width:13px;height:13px}.cast.remote span{max-width:66px;overflow:hidden;text-overflow:ellipsis}
+.inLibrary .transfer{min-height:109px}.queue{padding:0 12px}.transfer{grid-template-columns:29px 1fr auto;grid-template-rows:auto auto;gap:5px 9px;min-height:80px;padding:9px 0}.art{width:29px;height:29px;font-size:17px;border-radius:7px}.filetitle{font-size:12px}.extension{font-size:9px;padding:1px 3px}.fileblock{min-width:0;grid-column:2/4}.meta,.state{font-size:11px}.meta{margin-top:3px}.state{grid-column:1/3;grid-row:2;display:flex;flex-direction:row-reverse;align-items:center;gap:8px;white-space:nowrap}.progress{flex:1;margin:0}.smallBtn{grid-column:3;grid-row:2;min-width:80px;height:29px;font-size:11px;gap:3px;padding:0 6px}.smallBtn .icon{font-size:11px}
+.proofs{display:grid;grid-template-columns:auto auto;gap:15px 32px;justify-items:start;margin:23px auto 0}.proofs b{display:none}.proofs a{font-size:11px;gap:7px}.proofs svg{font-size:14px}
+.console{padding:14px}.terminal .bar{justify-content:flex-start;gap:12px}.screenline{font-size:11px;grid-template-columns:20px minmax(0,1fr) 58px;gap:4px;padding:13px 0}.screenline span:nth-child(3){display:none}.controls{gap:12px;font-size:11px}.snippet{font-size:12px;gap:8px}.snippet .copy{width:32px;height:32px}.example p{font-size:13px}.example .snippet{padding-block:5px}
+.chapter{padding-block:44px}.shell{width:90%}.heading{display:block}.heading h2{font-size:10.9vw}.heading .replay{margin:0;position:absolute;right:0;top:-8px;min-height:34px;font-size:12px;padding:8px 11px}.heading .kicker{margin-bottom:26px}.kicker{font-size:10px}.replay svg{width:14px;height:14px}.method{margin-bottom:19px;font-size:13px}
+.racegrid{display:block}.stopwatch{display:grid;grid-template-columns:44% auto;align-content:center;justify-content:start;align-items:end;min-height:115px;gap:5px 4px;border:0;border-bottom:1px solid #572024;padding:17px 15px}.hotnumber{font-size:min(20vw,94px);grid-row:1/3;letter-spacing:-.06em}.display{font-size:min(11vw,58px);margin:0}.stopwatch .mini{font-size:9px;margin:0 0 2px;letter-spacing:.04em}
+.racehead,.proofline{font-size:10px;letter-spacing:0}.racehead{padding:12px}.racehead .flex{gap:6px}.lanes{padding:6px 13px 10px}.lanerow{grid-template-columns:1fr auto 66px;font-size:11px;gap:7px}.lanerow b{font-size:13px}.lanerow time{font-size:15px}.ticks{height:11px;mask-image:repeating-linear-gradient(90deg,#000 0 4px,transparent 4px 6px)}.verification{padding:14px 12px}.proofline{flex-wrap:wrap;gap:5px;font-size:10px;margin-top:8px}
+.footnote{font-size:12px;margin:13px 0 25px}.measurements{border-radius:10px}.measureHead h3{font-size:18px}.measureHead p,.legend{font-size:12px}.measureHead,.group{padding:16px 14px}.group h3{font-size:15px;gap:5px}.group h3 span{font-size:12px}.metric{grid-template-columns:minmax(96px,37%) 1fr 90px;gap:9px;font-size:13px;min-height:31px}.metric b{font-size:12px}.metric small{font-size:10px}.pillbar{height:6px}
+.hardware{margin-top:35px}.binaries,.binarylabels{grid-template-columns:repeat(4,1fr)}.binarylabels div{font-size:10px;line-height:1.4;padding-top:11px;letter-spacing:-.04em}.binarylabels b{font-size:15px}.bundle{font-size:13px;margin-top:20px;text-wrap:balance}
+.architecture h2,.questions h2,.setup h2{font-size:min(11.6vw,62px)}.four{grid-template-columns:1fr;margin-top:24px}.four article{padding:24px}.four article:nth-child(odd){border-right:0}.four article+article{border-top:1px solid #4d171a}.four h3{margin-top:16px}.four p,details p{font-size:14px}.four svg{font-size:25px}summary{font-size:15px;gap:12px;padding:17px 0}
+.setup{padding-bottom:0}.setup .tabs{margin:20px 0 0;gap:5px}.install{padding:12px;position:relative;gap:7px}.install:has(code:first-of-type){align-items:flex-start}.install .copy{align-self:center}.install code{font-size:11.5px}.setup p{font-size:13px}.setup .tabs button{font-size:12px}footer .seascape{--gap:65px;--wide:90vw;--cap:14vw;--sea:25vw}.version{font-size:23px;margin:-26px 0 33px}.version .mono{font-size:13px}.footerlinks{font-size:11px}
 }
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
+@media(max-width:370px){
+.actions{gap:10px}.actions .github{display:none}.tabs{gap:2px}.tabs button{gap:4px;padding-inline:5px}.setup .tabs svg,.bar .appname{display:none}.pitch h2{font-size:8.4vw}.metric{grid-template-columns:minmax(89px,35%) 1fr 82px;gap:6px}.metric b{font-size:11px}.binarylabels div{font-size:9px}.binarylabels b{font-size:13px}.proofline{font-size:9px}.transfer{gap:4px 6px}.queue{padding:0 9px}.filetitle{font-size:11px}.proofs{gap:14px 20px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body id="top">
@@ -360,541 +361,519 @@ footer .up svg{width:16px;height:16px}
 <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9zM8 1v3m4-3v3m4-3v3M1 8h3m-3 4h3m-3 4h3M8 20v3m4-3v3m4-3v3m4-15h3m-3 4h3m-3 4h3"/></symbol>
 <symbol id="i-socket" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
 <symbol id="i-agent" viewBox="0 0 24 24"><path d="m3 14 10-10a4 4 0 0 1 5.7 5.7l-8.9 8.9 3 3M6 17l9.6-9.6m4 .4a4 4 0 0 1 1.1 6.4L14 21"/></symbol>
+<symbol id="i-replay" viewBox="0 0 24 24"><path d="M3 10a9.1 9.1 0 1 1 2 8M3 4v6h6"/></symbol>
+<symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 7h18M3 16h18"/></symbol>
+<symbol id="i-diag" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+<symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6c-3-2-6-2-10-2v15c4 0 7 0 10 2 3-2 6-2 10-2V4c-4 0-7 0-10 2Zm0 0v15"/></symbol>
+<symbol id="i-note" viewBox="0 0 24 24"><path d="M8 17V5l12-3v13M8 9l12-3"/><ellipse cx="5" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></symbol>
+<symbol id="i-drive" viewBox="0 0 24 24"><rect x="2" y="13" width="20" height="7" rx="2"/><path d="m2 15 3-10a2 2 0 0 1 2-1h10a2 2 0 0 1 2 1l3 10M6 16.5h.1M10 16.5h.1"/></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24"><path d="M14 2 3 14h7l-1 8 12-13h-8z"/></symbol>
+<symbol id="i-github" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 .7a11.6 11.6 0 0 0-3.67 22.61c.59.12.8-.24.8-.56v-2.2c-3.28.71-3.97-1.39-3.97-1.39-.54-1.34-1.31-1.7-1.31-1.7-1.07-.73.08-.72.08-.72 1.19.08 1.82 1.2 1.82 1.2 1.06 1.8 2.78 1.28 3.45.97.1-.76.41-1.28.75-1.58-2.62-.29-5.37-1.28-5.37-5.78 0-1.28.45-2.32 1.21-3.14-.12-.3-.52-1.48.11-3.09 0 0 .99-.31 3.25 1.2a11.4 11.4 0 0 1 5.9 0c2.26-1.51 3.24-1.2 3.24-1.2.65 1.61.24 2.79.12 3.09a4.53 4.53 0 0 1 1.22 3.14c0 4.51-2.76 5.48-5.38 5.77.42.36.8 1.07.8 2.16v3.27c0 .32.21.69.8.57A11.6 11.6 0 0 0 12 .7Z"/></symbol>
 </svg>
-<header class="header row">
-  <a href="#top" aria-label="BloodTorrent home" class="row brand"><svg aria-hidden="true" viewBox="0 0 32 32"><use href="#mark"/></svg>BloodTorrent</a>
-  <nav class="row" aria-label="Main">
-    <a href="#benchmarks">Benchmarks</a><a href="#architecture">Architecture</a><a href="https://github.com/Illyism/bloodtorrent" target="_blank" rel="noopener">GitHub</a><a class="start row" href="#start">Get started <svg aria-hidden="true" class="icon"><use href="#i-down"/></svg></a>
-  </nav>
+<header class="header">
+ <nav class="nav" aria-label="Main">
+  <a class="brand" href="#top"><svg aria-hidden="true" class="ruby"><use href="#mark"/></svg>BLOODTORRENT</a>
+  <div class="navlinks" id="links"><a href="#bloodletting">The Bloodletting</a><a href="#architecture">Architecture</a><a href="#faq">FAQ</a></div>
+  <div class="flex actions">
+   <a class="github" href="https://github.com/Illyism/bloodtorrent" aria-label="GitHub" target="_blank" rel="noopener"><svg aria-hidden="true"><use href="#i-github"/></svg>GitHub<svg class="icon out" aria-hidden="true"><use href="#i-diag"/></svg></a>
+   <a href="#start" class="btn primary">Get started <svg aria-hidden="true" class="icon"><use href="#i-down"/></svg></a>
+   <button id="menu" class="menu" aria-label="Toggle navigation" aria-controls="links" aria-expanded="false"><svg aria-hidden="true" class="icon"><use href="#i-menu"/></svg></button>
+  </div>
+ </nav>
 </header>
 <main>
-  <section class="hero" aria-labelledby="headline">
-    <h1 id="headline"><span>Drop a magnet.</span> Stream or download<span class="period">.</span></h1>
-    <p class="subhead">Stream movies and lossless audio on your Mac or TV, or download books, comics, and archives at 1,057 MiB/s.</p>
-    <div role="tablist" aria-label="Interactive preview" class="segment modes">
-      <button role="tab" id="app-tab" aria-controls="native" aria-selected="true"><svg aria-hidden="true" class="icon"><use href="#i-mac"/></svg>Native App</button>
-      <button role="tab" id="tui-tab" aria-controls="tui" aria-selected="false"><svg aria-hidden="true" class="icon"><use href="#i-tui"/></svg>TUI</button>
-      <button role="tab" id="cli-tab" aria-controls="cli" aria-selected="false"><svg aria-hidden="true" class="icon"><use href="#i-cli"/></svg>CLI</button>
+<section class="hero" aria-label="BloodTorrent for macOS">
+ <div class="seascape">
+  <canvas aria-hidden="true" class="sky"></canvas><canvas aria-hidden="true" class="foam"></canvas>
+  <h1 class="monument"><span>BLOODTORRENT</span></h1>
+  <div class="horizon"></div><div class="grain"></div>
+</div>
+ <div class="pitch">
+  <h2>Drop a magnet. <span>Stream or download.</span></h2>
+  <p>Native BitTorrent for macOS. Stream to your Mac or TV. Written in <a class="textlink" href="https://blood-lang.org">Blood</a>.</p>
+ </div>
+ <div class="demo" id="preview">
+  <div class="tabs" role="tablist" aria-label="Interactive product preview">
+   <button id="native-tab" role="tab" aria-selected="true" aria-controls="native"><svg aria-hidden="true" class="icon"><use href="#i-mac"/></svg>Native App</button>
+   <button id="tui-tab" role="tab" aria-selected="false" aria-controls="tui"><svg aria-hidden="true" class="icon"><use href="#i-tui"/></svg>TUI</button>
+   <button id="cli-tab" role="tab" aria-selected="false" aria-controls="cli"><svg aria-hidden="true" class="icon"><use href="#i-cli"/></svg>CLI</button>
+   <button id="mcp-tab" role="tab" aria-selected="false" aria-controls="mcp"><svg aria-hidden="true" class="icon"><use href="#i-agent"/></svg>MCP <small>(1 Tool)</small></button>
+  </div>
+  <div class="window" role="tabpanel" id="native" aria-labelledby="native-tab">
+   <div class="bar">
+    <div class="flex appname"><div aria-hidden="true" class="lights"><i></i><i></i><i></i></div><svg aria-hidden="true" class="ruby"><use href="#mark"/></svg><span class="apptext">BloodTorrent</span></div>
+    <div class="segment"><button id="downloads" aria-pressed="true">Downloads (4)</button><button id="library" aria-pressed="false">Library (3)</button></div>
+    <div class="flex device">
+     <span class="downspeed flex"><svg aria-hidden="true" class="icon"><use href="#i-down"/></svg><span id="speed">8.4 MiB/s</span></span>
+     <button class="cast" id="cast" aria-expanded="false" aria-controls="devices" aria-label="Cast TV preview"><svg aria-hidden="true" class="icon"><use href="#i-cast"/></svg><span id="device">This Mac</span><svg aria-hidden="true" class="icon"><use href="#i-more"/></svg></button>
     </div>
-    <div id="native" class="window" role="tabpanel" aria-labelledby="app-tab">
-      <div class="titlebar">
-        <div aria-hidden="true" class="lights"><i></i><i></i><i></i></div>
-        <span class="row title"><svg aria-hidden="true" class="icon"><use href="#i-file"/></svg>Fireline.mkv</span>
-        <button class="row cast" id="cast" aria-label="Choose preview device" aria-expanded="false" aria-controls="devices"><svg aria-hidden="true" class="icon"><use href="#i-cast"/></svg><span id="device">Living Room</span><svg aria-hidden="true" class="icon"><use href="#i-more"/></svg></button>
-      </div>
-      <div class="popover" id="devices" role="group" aria-label="Preview output" hidden>
-        <small>Cast preview</small>
-        <button class="row" aria-pressed="false" data-device="Mac"><svg aria-hidden="true" class="icon"><use href="#i-mac"/></svg>This Mac</button>
-        <button class="row" aria-pressed="true" data-device="Living Room"><svg aria-hidden="true" class="icon"><use href="#i-cast"/></svg>Living Room</button>
-      </div>
-      <div class="screen scene">
-        <canvas id="film" width="2000" height="880" role="img" aria-label="Fireline preview. A lookout tower above a pine forest in the red light of sunset."></canvas>
-        <div id="caption" hidden></div>
-        <div class="controls">
-          <div class="slider"><input id="seek" type="range" min="0" max="5400" step="1" value="1722" aria-label="Seek in preview"></div>
-          <div class="transport row">
-            <button class="iconbtn play" id="play" aria-label="Play preview"><svg aria-hidden="true" class="icon"><use href="#i-play"/></svg></button>
-            <button class="iconbtn" id="back" aria-label="Back 10 seconds"><svg aria-hidden="true" class="icon"><use href="#i-back"/></svg></button>
-            <div class="time"><span class="elapsed">28:42</span><span class="slash">/</span><span class="duration">1:30:00</span></div>
-            <span class="grow"></span>
-            <span class="quality">4K</span>
-            <button class="iconbtn" id="cc" aria-label="English subtitles" aria-pressed="false"><svg aria-hidden="true" class="icon"><use href="#i-cc"/></svg></button>
-            <button class="iconbtn" id="full" aria-label="Enter fullscreen"><svg aria-hidden="true" class="icon"><use href="#i-full"/></svg></button>
-          </div>
-        </div>
-      </div>
+   </div>
+   <div id="devices" role="group" aria-label="Cast target" hidden>
+    <small>Cast preview</small>
+    <button class="flex" data-cast aria-pressed="true"><svg aria-hidden="true" class="icon"><use href="#i-mac"/></svg>This Mac</button>
+    <button class="flex" data-cast aria-pressed="false"><svg aria-hidden="true" class="icon"><use href="#i-cast"/></svg>Living Room TV</button>
+    <button class="flex" data-cast aria-pressed="false"><svg aria-hidden="true" class="icon"><use href="#i-cast"/></svg>Bedroom TV</button>
+   </div>
+   <div id="queue" class="queue"></div>
+  </div>
+  <div class="window terminal" role="tabpanel" id="tui" aria-labelledby="tui-tab" tabindex="0" hidden>
+   <div class="bar"><div class="lights"><i></i><i></i><i></i></div><span>bt · 24-bit TUI</span></div>
+   <div class="console">
+    <div class="flex mini space"><span>BLOODTORRENT v0.2.0</span><span id="output">This Mac</span></div>
+    <div id="termlist"></div>
+    <div class="flex controls">
+     <button id="next"><kbd>↓</kbd>select</button><button id="act"><kbd>space</kbd><span>play</span></button><button id="change"><kbd>c</kbd>cast</button>
     </div>
-    <div class="window terminal" id="tui" tabindex="0" role="tabpanel" aria-labelledby="tui-tab" hidden>
-      <div class="titlebar"><div aria-hidden="true" class="lights"><i></i><i></i><i></i></div><span class="title">bloodtorrent · TUI</span></div>
-      <div class="screen">
-        <div class="row termhead"><mark>BLOODTORRENT</mark><span>Transfers</span><span class="grow"></span><span>01 / 01</span></div>
-        <div class="row termfile"><span><b class="red">›</b> Fireline.mkv</span><span class="red" id="status">PAUSED</span></div>
-        <div class="pieces" aria-hidden="true"></div>
-        <div class="row termstats"><span>↓ 8 MiB/s</span><span>CPU 1%</span><span>RSS 9 MiB</span><span class="grow"></span><span id="percent">32%</span></div>
-        <div class="termstrip"><button id="termcast" class="row" aria-label="Switch preview device"><svg aria-hidden="true" class="icon"><use href="#i-cast"/></svg>&nbsp;<span>Living Room</span></button><span class="grow"></span><span><span class="elapsed">28:42</span> / 1:30:00</span><button id="termplay">▶ Play</button></div>
-        <div class="row keyrow"><button id="space"><kbd>space</kbd> play/pause</button><button id="c"><kbd>c</kbd> cast</button><button id="left"><kbd>←</kbd> back 10s</button></div>
-      </div>
-    </div>
-    <div id="cli" class="window terminal cli" role="tabpanel" aria-labelledby="cli-tab" hidden>
-      <div class="titlebar"><div aria-hidden="true" class="lights"><i></i><i></i><i></i></div><span class="title">bloodtorrent · CLI</span></div>
-      <div class="screen">
-        <div class="example"><p>Stream a magnet to your Chromecast</p>
-          <div class="snippet"><span class="prompt">$</span><code>bt stream "magnet:..." --cast "Living Room TV"</code><button class="copy" aria-label="Copy to clipboard"><svg aria-hidden="true" class="icon"><use href="#i-copy"/></svg></button></div>
-        </div>
-        <div class="example"><p>Cast a local file</p>
-          <div class="snippet"><span class="prompt">$</span><code>bt cast movie.mkv</code><button class="copy" aria-label="Copy to clipboard"><svg aria-hidden="true" class="icon"><use href="#i-copy"/></svg></button></div>
-        </div>
-      </div>
-    </div>
-    <div class="tags">
-      <a href="#benchmarks" data-show="footprint-tab"><mark>1.7 MB ENGINE</mark></a>
-      <a href="#benchmarks" data-show="stream-tab"><mark>1% STREAM CPU</mark></a>
-      <a href="#benchmarks" data-show="footprint-tab"><mark>ZERO OPEN PORTS AT IDLE</mark></a>
-      <a href="#architecture"><mark>NATIVE CASTV2</mark></a>
-    </div>
-  </section>
-
-  <section class="split wrap" id="benchmarks" aria-labelledby="bench-title">
-    <div class="intro">
-      <h2 id="bench-title">Really fast<span class="period">.</span></h2>
-      <p id="takeaway"></p>
-      <span class="footnote">M5 Max · Same C mmap seeder<br>Median of 3 runs · SHA-256 verified<br>Blood vs. Rust, aria2 &amp; Transmission</span>
-    </div>
-    <div class="bench">
-      <div role="tablist" class="tabs" aria-label="Benchmarks">
-        <button role="tab" id="speed-tab" aria-controls="speed" aria-selected="true">512 MiB × 4</button>
-        <button role="tab" id="single-tab" aria-controls="single" aria-selected="false">128 MiB × 1</button>
-        <button role="tab" id="stream-tab" aria-controls="stream" aria-selected="false">STREAMING</button>
-        <button role="tab" id="footprint-tab" aria-controls="footprint" aria-selected="false">FOOTPRINT</button>
-      </div>
-      <div id="speed" role="tabpanel" aria-labelledby="speed-tab">
-        <div class="chart"></div>
-        <p class="details">Wire throughput measured from first block request to last piece sent (excluding Transmission's 10s idle rechoke startup timer). End-to-end wall speeds: BloodTorrent 951 MiB/s, librqbit 726 MiB/s, aria2 65 MiB/s, Transmission 35 MiB/s.</p>
-      </div>
-      <div id="single" role="tabpanel" aria-labelledby="single-tab" hidden>
-        <div class="chart"></div>
-        <p class="details">Single-seeder 128 MiB transfer over the exact same BEP 3/6/10 C mmap seeder (reqq=2048). BloodTorrent finished in 126 ms wire time with 16.4 MiB peak RSS.</p>
-      </div>
-      <div id="stream" role="tabpanel" aria-labelledby="stream-tab" hidden>
-        <div class="chart"></div>
-        <p class="details">Live MP4 at 8 MiB/s with the moov atom at the end (BloodTorrent vs. Rust librqbit). Separate sendfile throughput reached 3,045 MiB/s in Blood.</p>
-      </div>
-      <div id="footprint" role="tabpanel" aria-labelledby="footprint-tab" hidden>
-        <div class="chart"></div>
-        <p class="details">Standalone engine binary size (1.7 MB PGO Blood vs 15.0 MB Rust librqbit, 2.9 MB Transmission 4.1.5, 3.2 MB aria2 1.37.0). Full /Applications/BloodTorrent.app bundle including the pure-Blood Metal GPU app is 5.2 MB with 0 open network ports at idle.</p>
-      </div>
-    </div>
-  </section>
-
-  <section class="split wrap engine" id="architecture" aria-labelledby="engine-title">
-    <div class="intro">
-      <h2 id="engine-title">Native to the core<span class="period">.</span></h2>
-      <p>Built from scratch in <mark>BLOOD</mark>. A 2.2 MB Metal GPU desktop app, TUI and CLI share one 1.7 MB engine with zero Electron and zero Swift.</p>
-    </div>
-    <div class="features">
-      <article><svg aria-hidden="true" class="icon"><use href="#i-cast"/></svg><h3>Native CastV2 TV streaming</h3><p>Apple Network.framework handles CastV2 over TLS for Chromecast and Cast-enabled Smart TVs. Passive mDNSResponder discovery finds your TV with zero Python or OpenSSL.</p></article>
-      <article><svg aria-hidden="true" class="icon"><use href="#i-file"/></svg><h3>Movies, music, books &amp; files</h3><p>Pass through 10-bit HEVC (<code>hvc1</code>) and lossless FLAC without re-encoding, or auto-detect EPUB, PDF, CBZ/CBR comics, and ISO archives to open cleanly in Books, Preview, or Finder.</p></article>
-      <article><svg aria-hidden="true" class="icon"><use href="#i-cpu"/></svg><h3>Lock-free kqueue reactor</h3><p>A single-threaded <code>kqueue</code> reactor with pooled 1 MiB piece buffers and 4-worker parallel SHA-1 reaches 1,057 MiB/s while keeping live video streaming at 1% CPU.</p></article>
-      <article><svg aria-hidden="true" class="icon"><use href="#i-socket"/></svg><h3>Private Unix socket &amp; 1 MCP tool</h3><p>A Unix socket with <code>0600</code> permissions keeps control local to your account. One unified <code>bloodtorrent</code> MCP tool handles downloads, streaming, library, and Cast actions without an idle web server.</p></article>
-    </div>
-  </section>
-
-  <section class="split wrap faq" id="faq" aria-labelledby="faq-title">
-    <div class="intro">
-      <h2 id="faq-title">Common questions<span class="period">.</span></h2>
-      <p>How BloodTorrent handles ports, non-video torrents, TV casting, and AI agent integration.</p>
-    </div>
-    <div class="faq-list">
-      <details open>
-        <summary>Does BloodTorrent leave network ports open in the background?</summary>
-        <p>No. At idle, BloodTorrent listens only on an owner-only Unix domain socket (<code>~/.local/state/torr/torr.sock</code>, mode <code>0600</code>) with zero open TCP or UDP ports. BitTorrent TCP binds lazily on your first transfer, local loopback streaming opens only for unfinished files, and the tokenized LAN Cast server closes immediately on stop.</p>
-      </details>
-      <details>
-        <summary>Can it download books, PDFs, comics, music, and non-video torrents?</summary>
-        <p>Yes. BloodTorrent automatically classifies every torrent as video, audio, book (<code>EPUB</code>, <code>PDF</code>, <code>MOBI</code>, <code>AZW3</code>), comic (<code>CBZ</code>, <code>CBR</code>, or multi-image collections), or general files (<code>ISO</code>, <code>DMG</code>, <code>ZIP</code>). Movies stream immediately, FLAC/MP3 albums pick Track 01 for playback or casting, books open in Apple Books or Preview, and comics or archives reveal cleanly in Finder.</p>
-      </details>
-      <details>
-        <summary>Which TVs and codecs work with native CastV2 streaming?</summary>
-        <p>Both Chromecast with Google TV and Cast-enabled Smart TVs (including Samsung Crystal UHD Tizen models) work over local TLS on port <code>8009</code>. Compatible MP4s and lossless FLAC/MP3 audio stream via kernel zero-copy <code>sendfile</code>, while MKV, 10-bit HEVC (<code>hvc1</code>), 5.1 surround audio, and downloading torrents stream via instant-start HLS with Apple hardware <code>aac_at</code> and extracted WebVTT subtitles.</p>
-      </details>
-      <details>
-        <summary>How does the single-tool MCP server work with coding agents?</summary>
-        <p>Run <code>bloodtorrent mcp</code> over stdio to expose one compact <code>bloodtorrent</code> tool instead of a dozen redundant schemas. Agents pass an <code>action</code> parameter (<code>add</code>, <code>stream</code>, <code>list</code>, <code>status</code>, <code>open</code>, <code>library</code>, <code>devices</code>, <code>cast</code>, <code>cast_control</code>, <code>diagnose</code>, <code>config</code>) over the local Unix socket with minimal prompt token overhead.</p>
-      </details>
-    </div>
-  </section>
-
-  <section id="start" class="setup wrap" aria-labelledby="setup-title">
-    <h2 id="setup-title">Get started<span class="period">.</span></h2>
-    <div class="segment" role="tablist" aria-label="Setup">
-      <button id="mac-tab" role="tab" aria-controls="mac" aria-selected="true"><svg aria-hidden="true" class="icon"><use href="#i-mac"/></svg>macOS App</button>
-      <button id="shell-tab" role="tab" aria-controls="shell" aria-selected="false"><svg aria-hidden="true" class="icon"><use href="#i-cli"/></svg>CLI &amp; TUI</button>
-      <button id="agent-tab" role="tab" aria-controls="agent" aria-selected="false"><svg aria-hidden="true" class="icon"><use href="#i-agent"/></svg>Agent / MCP</button>
-    </div>
-    <div class="setup-panel" role="tabpanel" aria-labelledby="mac-tab" id="mac">
-      <div class="snippet"><span class="prompt">$</span><code>git clone https://github.com/Illyism/bloodtorrent.git &amp;&amp; cd bloodtorrent &amp;&amp; ./macos/build-app.sh</code><button class="copy" aria-label="Copy to clipboard"><svg aria-hidden="true" class="icon"><use href="#i-copy"/></svg></button></div>
-      <p>Builds /Applications/BloodTorrent.app (pure-Blood Metal GPU app) and installs bloodtorrent + bt CLI.</p>
-    </div>
-    <div class="setup-panel" role="tabpanel" aria-labelledby="shell-tab" id="shell" hidden>
-      <div class="snippet"><span class="prompt">$</span><code>bt</code><button class="copy" aria-label="Copy to clipboard"><svg aria-hidden="true" class="icon"><use href="#i-copy"/></svg></button></div>
-      <p>Run bt (or bloodtorrent) in your terminal to open the TUI, or <a class="red" href="#cli" data-show="cli-tab">copy a CLI command</a>.</p>
-    </div>
-    <div class="setup-panel" role="tabpanel" aria-labelledby="agent-tab" id="agent" hidden>
-      <div class="snippet"><code>Set up BloodTorrent as a local MCP server. List my Cast devices and ask which one to use before playing movie.mkv.</code><button class="copy" aria-label="Copy to clipboard"><svg aria-hidden="true" class="icon"><use href="#i-copy"/></svg></button></div>
-      <p>Paste this prompt into your coding agent from the BloodTorrent source directory.</p>
-    </div>
-  </section>
+   </div>
+  </div>
+  <div class="window terminal" role="tabpanel" id="cli" aria-labelledby="cli-tab" hidden>
+   <div class="bar"><div class="lights"><i></i><i></i><i></i></div>bloodtorrent · CLI</div>
+   <div class="console"><div class="example"><p>Discover Cast devices</p><div class="snippet"><span class="prompt">$</span><code>bt cast devices</code><button class="copy" aria-label="Copy discover cast devices example"><svg aria-hidden="true" class="icon"><use href="#i-copy"/></svg></button></div></div>
+<div class="example"><p>Stream a magnet to a TV</p><div class="snippet"><span class="prompt">$</span><code>bt stream "magnet:..." --cast "Living Room TV"</code><button class="copy" aria-label="Copy stream a magnet to a tv example"><svg aria-hidden="true" class="icon"><use href="#i-copy"/></svg></button></div></div>
+<div class="example"><p>Cast a local file</p><div class="snippet"><span class="prompt">$</span><code>bt cast ~/Movies/Big.Buck.Bunny.2160p.HEVC.mkv --device "Living Room TV"</code><button class="copy" aria-label="Copy cast a local file example"><svg aria-hidden="true" class="icon"><use href="#i-copy"/></svg></button></div></div></div></div>
+<div class="window terminal" role="tabpanel" id="mcp" aria-labelledby="mcp-tab" hidden>
+   <div class="bar"><div class="lights"><i></i><i></i><i></i></div>bloodtorrent · MCP · 1 tool · 16 actions</div>
+   <div class="console"><div class="example"><p>List Cast devices</p><div class="snippet"><span class="prompt">›</span><code>{ "action": "devices" }</code><button class="copy" aria-label="Copy list cast devices example"><svg aria-hidden="true" class="icon"><use href="#i-copy"/></svg></button></div></div>
+<div class="example"><p>Play a file on the living room TV</p><div class="snippet"><span class="prompt">›</span><code>{ "action": "cast", "file_path": "~/Movies/Big.Buck.Bunny.2160p.HEVC.mkv", "device": "Living Room TV" }</code><button class="copy" aria-label="Copy play a file on the living room tv example"><svg aria-hidden="true" class="icon"><use href="#i-copy"/></svg></button></div></div>
+<div class="example"><p>Seek to three minutes</p><div class="snippet"><span class="prompt">›</span><code>{ "action": "cast_control", "command": "seek", "value": 180 }</code><button class="copy" aria-label="Copy seek to three minutes example"><svg aria-hidden="true" class="icon"><use href="#i-copy"/></svg></button></div></div></div></div>
+ </div>
+ <div class="proofs mini">
+  <a class="flex" href="#footprint"><svg aria-hidden="true" class="icon"><use href="#i-cpu"/></svg>1.7 MB ENGINE</a><b></b>
+  <a class="flex" href="#bloodletting" style="text-transform:none"><svg aria-hidden="true" class="icon"><use href="#i-bolt"/></svg>1,057 MiB/s</a><b></b>
+  <a class="flex" href="#faq"><svg aria-hidden="true" class="icon"><use href="#i-socket"/></svg>0 IDLE PORTS</a><b></b>
+  <a class="flex" href="#architecture"><svg aria-hidden="true" class="icon"><use href="#i-cast"/></svg>NATIVE CASTV2</a>
+ </div>
+</section>
+<section class="chapter benchmark" id="bloodletting">
+ <div class="shell">
+  <div class="heading">
+   <div><div class="mini kicker">01 / Benchmarks</div><h2>THE BLOODLETTING</h2></div>
+   <button id="replay" class="btn replay"><svg aria-hidden="true" class="icon"><use href="#i-replay"/></svg> Replay race</button>
+  </div>
+  <p class="method">Apple M5 Max · Same payload and C seeder · Median of three runs · <a href="https://github.com/Illyism/bloodtorrent#benchmarks-m5-max-4-client-head-to-head" target="_blank" rel="noopener">Methodology ↗</a></p>
+  <div class="race" id="race">
+   <div class="racehead"><span>512 MiB × 4 SEEDERS</span><span class="flex"><i class="dot"></i><span id="raceStatus">WIRE TIME</span></span></div>
+   <div class="racegrid">
+    <div class="stopwatch"><div class="hotnumber">8.9×</div><div class="display">FASTER</div><div class="mini">than Transmission</div></div>
+    <div class="lanes" id="lanes"></div>
+   </div>
+   <div class="verification">
+    <canvas id="matrix" width="1536" height="192" aria-hidden="true"></canvas>
+    <div class="proofline"><strong id="verified">2,048 PIECES VERIFIED</strong><span id="verifyTime">0.48 s</span><span id="proofMark">SHA-256 IDENTICAL</span></div>
+   </div>
+  </div>
+  <p class="footnote">Replay uses measured wire times from the first block request to the last piece sent. Transmission’s 10-second idle rechoke delay is excluded. BloodTorrent finished in 484 ms at <span style="white-space:nowrap">1.22 CPU s/GiB.</span></p>
+  <div class="measurements" id="results">
+   <div class="flex space measureHead"><div><h3>Benchmark results</h3><p>Apple silicon (arm64) · Wire speed, live playback and binary size</p></div><div class="legend flex"><span class="flex"><i></i>BloodTorrent</span><span class="flex"><i></i>Other clients</span></div></div>
+  </div>
+  <figure class="hardware" id="footprint" aria-label="Engine file sizes compared by square area">
+   <div class="binaries" aria-hidden="true"><div class="box" style="--ratio:1.000000"></div><div class="box" style="--ratio:0.461880"></div><div class="box" style="--ratio:0.439697"></div><div class="box" style="--ratio:0.336650"></div></div>
+   <figcaption class="binarylabels"><div>librqbit<b>15.0 MB</b></div><div>aria2<b>3.2 MB</b></div><div>Transmission<b>2.9 MB</b></div><div>BloodTorrent<b>1.7 MB</b></div></figcaption>
+  </figure>
+  <p class="bundle"><strong>ONE BLOOD ENGINE</strong> · 2.2 MB Metal app · 5.2 MB full <code>.app</code> bundle</p>
+ </div>
+</section>
+<section id="architecture" class="chapter architecture">
+ <div class="shell">
+  <div class="mini kicker">02 / Architecture</div>
+  <h2>Native to the core<span class="red">.</span></h2>
+  <div class="four">
+   <article><svg aria-hidden="true" class="icon"><use href="#i-cast"/></svg><h3>Native CastV2 streaming</h3><p>Find TVs with passive mDNS discovery. Cast 10-bit HEVC, lossless FLAC and WebVTT subtitles over the local network. Apple’s Network.framework handles TLS for Chromecast and Samsung Crystal UHD Tizen TVs.</p></article>
+   <article><svg aria-hidden="true" class="icon"><use href="#i-file"/></svg><h3>Multi-format detection</h3><p>BloodTorrent weighs the files in each torrent to identify video, audio, books, comics and other files. Stream a film, start an album at track one, open a book in Books or Preview, or reveal an archive in Finder.</p></article>
+   <article><svg aria-hidden="true" class="icon"><use href="#i-cpu"/></svg><h3>Lock-free kqueue reactor</h3><p>Four workers verify pieces in parallel with SHA-1 using pooled 1 MiB buffers. Seeking moves the next pieces to the front of the queue. Live MP4 playback used 1% CPU on the M5 Max.</p></article>
+   <article><svg aria-hidden="true" class="icon"><use href="#i-socket"/></svg><h3>Private socket. One MCP tool.</h3><p>The Metal app, terminal and agents share a Unix socket with 0600 permissions. Only your account can access it. A single <code>bloodtorrent</code> tool exposes 16 actions over stdio.</p></article>
+  </div>
+ </div>
+</section>
+<section class="chapter shell questions" id="faq">
+ <div><div class="mini kicker">03 / FAQ</div><h2>Common questions<span class="red">.</span></h2></div>
+ <div>
+  <details open><summary>Does BloodTorrent leave ports open at idle?</summary><p>No. At idle, the app listens only on a private Unix socket. BitTorrent opens a TCP listener on the first transfer. The tokenized LAN server runs only while casting and closes when you stop.</p></details>
+  <details><summary>Can I download books, comics or disk images?</summary><p>Yes. BloodTorrent recognizes EPUB, PDF, MOBI, AZW3 and DJVU books, CBZ and CBR comics, and general files such as ISO, DMG and ZIP. Books open in Books or Preview. Comics and disk images appear in Finder.</p></details>
+  <details><summary>Which TVs and codecs work with CastV2?</summary><p>Testing covered Chromecast with Google TV and Samsung Crystal UHD Tizen TVs. Compatible MP4, FLAC and MP3 files stream directly. Install <code>ffmpeg</code> for HLS remuxing of MKV and 10-bit HEVC video and for WebVTT subtitle extraction.</p></details>
+  <details><summary>How do I connect an agent over MCP?</summary><p>Set the command to <code>bloodtorrent</code> and the argument to <code>mcp</code> in your MCP client. Call the <code>bloodtorrent</code> tool with an <code>action</code> such as <code>devices</code>, <code>library</code> or <code>cast</code>.</p></details>
+ </div>
+</section>
+<section class="chapter setup" id="start">
+ <div class="shell">
+  <h2>Get started<span class="red">.</span></h2>
+  <div class="tabs" role="tablist" aria-label="Installation">
+   <button id="mac-tab" role="tab" aria-selected="true" aria-controls="mac"><svg aria-hidden="true" class="icon"><use href="#i-mac"/></svg>macOS App</button>
+   <button id="shell-tab" role="tab" aria-selected="false" aria-controls="shell"><svg aria-hidden="true" class="icon"><use href="#i-cli"/></svg>CLI &amp; TUI</button>
+   <button id="agent-tab" role="tab" aria-selected="false" aria-controls="agent"><svg aria-hidden="true" class="icon"><use href="#i-agent"/></svg>Agent / MCP</button>
+  </div>
+  <div role="tabpanel" id="mac" aria-labelledby="mac-tab" >
+   <div class="install snippet"><span class="prompt">$</span><code>git clone https://github.com/Illyism/bloodtorrent.git &amp;&amp; cd bloodtorrent &amp;&amp; ./macos/build-app.sh</code><button class="copy" title="Copy command" aria-label="Copy command"><svg aria-hidden="true" class="icon"><use href="#i-copy"/></svg></button></div>
+   <p>Requires <a class="textlink" href="https://blood-lang.org">Blood v0.0.23+</a> and Xcode Command Line Tools on Apple silicon.</p><p>Installs <code>/Applications/BloodTorrent.app</code>, <code>bloodtorrent</code> and the <code>bt</code> alias.</p></div>
+<div role="tabpanel" id="shell" aria-labelledby="shell-tab" hidden>
+   <div class="install snippet"><span class="prompt">$</span><code>bt</code><button class="copy" title="Copy command" aria-label="Copy command"><svg aria-hidden="true" class="icon"><use href="#i-copy"/></svg></button></div>
+   <p>After building the macOS app, run <code>bt</code> in your terminal for the interactive dashboard.</p><p>Use <code>bt cast devices</code> to list nearby Cast TVs.</p></div>
+<div role="tabpanel" id="agent" aria-labelledby="agent-tab" hidden>
+   <div class="install snippet"><span class="prompt">$</span><code>bloodtorrent mcp</code><button class="copy" title="Copy command" aria-label="Copy command"><svg aria-hidden="true" class="icon"><use href="#i-copy"/></svg></button></div>
+   <p>After installing, configure your client to run this command over stdio.</p><p><a class="textlink" href="https://github.com/Illyism/bloodtorrent#mcp-configuration-1-unified-tool">See the MCP configuration ↗</a></p></div>
+ </div>
+</section>
 </main>
-<footer class="wrap row"><a href="#top" aria-label="BloodTorrent home" class="row brand"><svg aria-hidden="true" viewBox="0 0 32 32"><use href="#mark"/></svg>BloodTorrent</a><span>MIT Open Source · Built in <a href="https://blood-lang.org" target="_blank" rel="noopener">Blood</a> · <a href="https://github.com/Illyism/bloodtorrent" target="_blank" rel="noopener">GitHub</a></span><a class="row up" aria-label="Back to top" href="#top">Back to top <svg aria-hidden="true" class="icon"><use href="#i-up"/></svg></a></footer>
-<div role="status" id="toast" class="toast" hidden></div>
+<footer>
+ <div class="seascape" aria-hidden="true">
+  <canvas class="sky"></canvas><canvas class="foam"></canvas>
+  <div class="monument"><span>BLOODTORRENT</span></div>
+  <div class="horizon"></div><div class="grain"></div>
+</div>
+ <div class="version"><a class="mono" href="https://github.com/Illyism/bloodtorrent/releases/latest">v0.2.0</a>written in <a href="https://blood-lang.org">Blood</a></div>
+ <div class="shell flex space footerlinks"><a href="https://github.com/Illyism/bloodtorrent/blob/main/LICENSE">MIT License</a><a class="flex" href="https://github.com/Illyism/bloodtorrent">GitHub <svg aria-hidden="true" class="icon"><use href="#i-diag"/></svg></a><a class="flex" href="#top">Back to top <svg aria-hidden="true" class="icon"><use href="#i-up"/></svg></a></div>
+</footer>
+<div id="toast" role="status" hidden></div>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const all = selector => [...document.querySelectorAll(selector)];
+const all = (q,root=document) => Array.from(root.querySelectorAll(q));
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const icon = name => '<svg class="icon" aria-hidden="true"><use href="#i-'+name+'"/></svg>';
 
-// Fireline, an original landscape for the offline playback demo.
-// Draw the detailed still once, then composite the moving flock over it.
-function paintLandscape() {
-  const layer = document.createElement('canvas');
-  const W = layer.width = 2000, H = layer.height = 880;
-  const ctx = layer.getContext('2d');
-  let seed = 4813;
-  const rand = () => ((seed = Math.imul(1664525,seed) + 1013904223 >>> 0) / 4294967296);
-  const rect = (x,y,w,h,c) => {ctx.fillStyle=c;ctx.fillRect(x,y,w,h)};
-  function line(x,y,X,Y,w,c) {
-    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(X,Y);ctx.lineWidth=w;ctx.strokeStyle=c;ctx.stroke();
-  }
-  function polygon(d, color) {
-    ctx.beginPath();ctx.moveTo(d[0],d[1]);
-    for(let k=2;k<d.length;k+=2)ctx.lineTo(d[k],d[k+1]);
-    ctx.closePath();ctx.fillStyle=color;ctx.fill();
-  }
-  function gradient(g,stops) {stops.forEach(([k,c])=>g.addColorStop(k,c));return g}
-  rect(0,0,W,H,gradient(ctx.createLinearGradient(0,0,0,750),[[0,'#64172d'],[.22,'#c12d3c'],[.48,'#ff6450'],[.73,'#ffa26a'],[1,'#ffc887']]));
-  rect(0,0,W,H,gradient(ctx.createRadialGradient(764,343,20,764,343,1050),[[0,'#ffe7a4'],[.18,'#ffae64ce'],[.42,'#ff683c70'],[1,'#fa362000']]));
-  for(let i=0;i<200;i++) {
-    const x=rand()*W, y=rand()*235, s=rand()*1.9;
-    rect(x,y,s,s,'rgba(255,236,204,'+rand()*.5+')');
-  }
-  function cloud(x,y,w,h,color) {
-    const p=[x,y];
-    for(let i=1;i<=26;i++)p.push(x+w*i/26,y-Math.sin(i/26*Math.PI)*h*(.4+rand()*.6)+Math.sin(i*.47)*h*.35);
-    p.push(x+w*1.1,y+h*.11,x+w*.45,y+h*.19);polygon(p,color);
-  }
-  for(let i=0;i<42;i++){
-    const x=rand()*2600-490,y=rand()*340;
-    cloud(x,y,70+rand()*720,1+rand()*14,'rgba(250,134,104,'+(.04+rand()*.17)+')');
-  }
-  ctx.beginPath();ctx.arc(754,350,148,0,Math.PI*2);ctx.fillStyle='#fff1c3';ctx.fill();
-  for(let i=0;i<30;i++){
-    const y=245+rand()*200;
-    cloud(80+rand()*1500,y,50+rand()*600,1+rand()*5,'rgba(255,182,110,'+(.11+rand()*.22)+')');
-  }
-
-  function pine(x,y,h,ink) {
-    const w=h*(.09+rand()*.105),lean=(rand()-.5)*h*.09,top=x+lean;
-    const shape=[top,y-h];
-    const count=Math.max(7,Math.floor(Math.min(48,h*.18)));
-    for(const sign of [1,-1]){
-      for(let i=0;i<count;i++){
-        const t=(sign===1?i+1:count-i)/count;
-        const a=top-t*lean, b=y-h+t*h*.93;
-        const r=Math.pow(t,.75)*w*(.45+rand()*.7);
-        shape.push(a+sign*r*.34,b-h*.04,a+sign*r,b+h*.02*rand(),a+sign*r*.76,b-.018*h);
-      }
-      if(sign===1)shape.push(x+h*.016,y+4,x-h*.016,y+4);
-    }
-    polygon(shape,ink);
-  }
-  function ridge(pts,rough,color,forest=0,step=6) {
-    const heights=[];
-    let k=1;
-    const noise = Array.from({length:8},(_,j)=>Array.from({length:Math.ceil(W/(128/2**j))+3},rand));
-    for(let x=0;x<=W;x++) {
-      while(x>pts[k][0])k++;
-      const [a,b]=pts[k-1], [c,d]=pts[k];
-      let y=b+(d-b)*((x-a)/(c-a));
-      for(let j=0;j<noise.length;j++){
-        const n=x/(128/2**j),l=Math.floor(n),f=n-l;
-        y+=rough*((1-f)*noise[j][l]+f*noise[j][l+1]-.5)*.62**j;
-      }
-      heights.push(y);
-    }
-    ctx.beginPath();ctx.moveTo(0,H);
-    for(let x=0;x<=W;x++)ctx.lineTo(x,heights[x]);
-    ctx.lineTo(W,H);ctx.fillStyle=color;ctx.fill();
-    if(forest){
-      for(let x=0;x<W;x+=step*(.35+rand())){
-        const h=forest*(.23+rand()**2*.91);
-        pine(x,heights[Math.floor(x)]+3,h,color);
-      }
-    }
-    return heights;
-  }
-  ridge([[0,288],[170,348],[360,302],[520,363],[652,429],[822,394],[912,420],[1110,305],[1210,350],[1310,330],[1430,400],[1610,288],[1850,210],[2000,290]],41,'#ee674d');
-  ridge([[0,186],[140,278],[230,274],[430,405],[560,417],[720,479],[810,490],[963,421],[1090,403],[1160,383],[1300,430],[1560,345],[1710,387],[1870,299],[2000,230]],37,'#ce3941',10,4);
-  ridge([[0,329],[234,377],[495,482],[646,488],[860,548],[1060,464],[1190,476],[1380,406],[1580,428],[1760,365],[1850,333],[2000,342]],35,'#a62739',23,4);
-  rect(0,375,W,290,gradient(ctx.createLinearGradient(0,375,0,665),[[0,'#ff956000'],[1,'#ff9d62bc']]));
-  ridge([[0,370],[160,413],[380,496],[633,559],[830,597],[1135,541],[1310,504],[1500,532],[1740,390],[2000,325]],36,'#801a2e',49,5);
-  rect(0,505,W,265,gradient(ctx.createLinearGradient(0,505,0,770),[[0,'#ff4f4300'],[1,'#ff634acc']]));
-  ridge([[0,428],[167,450],[380,558],[570,587],[850,665],[1180,696],[1600,594],[1790,495],[2000,421]],36,'#531427',85,8);
-
-  // Steel observation tower, deck, railings, aerial and switchback stairs.
-  const dark='#200f1b';
-  ctx.save();ctx.translate(1378,505);
-  for(const side of [-1,1]){
-    line(47*side,-159,65*side,36,9,dark);
-    line(30*side,-159,43*side,30,5,dark);
-    line(47*side,-150,-54*side,-70,4,dark);
-    line(54*side,-70,-62*side,12,4,dark);
-  }
-  rect(-57,-74,114,6,dark);
-  for(let i=0;i<3;i++){
-    const x=i%2?-40:35, y=-151+i*53, dx=i%2?75:-75;
-    line(x,y,x+dx,y+53,6,dark);line(x,y-16,x+dx,y+37,2,dark);
-    for(let k=0;k<9;k++)line(x+dx*k/9,y+53*k/9,x+dx*k/9,y+53*k/9-16,1.5,dark);
-  }
-  line(-33,-198,-33,-314,2.5,dark);
-  line(-33,-300,-47,-300,2,dark);line(-33,-292,-20,-292,2,dark);
-  line(-33,-281,-57,-221,1,dark);line(-33,-281,7,-232,1,dark);
-  rect(37,-253,6,41,dark);rect(34,-256,12,3,dark);
-  rect(-57,-219,114,62,dark);
-  for(let i=0;i<7;i++)rect(-51+i*15,-211,12,28,i<4?'#ffb453':'#ac4939');
-  rect(-50,-192,103,2,dark);
-  polygon([-77,-217,-27,-239,28,-239,77,-217,77,-214,-77,-214],dark);
-  rect(-80,-162,160,9,dark);
-  line(-80,-180,80,-180,2.7,dark);line(-80,-171,80,-171,1.4,dark);
-  for(let x=-79;x<=80;x+=10)rect(x,-180,2.5,21,dark);
-  line(-77,-154,-41,-130,4,dark);line(77,-154,41,-130,4,dark);
-  ctx.restore();
-  const hill=ridge([[0,850],[500,755],[750,741],[987,650],[1100,598],[1210,543],[1320,502],[1450,497],[1560,530],[1775,455],[2000,465]],18,dark);
-  for(let x=900;x<2000;x+=6+rand()*6){
-    if(x>1230&&x<1500)continue;
-    pine(x,hill[Math.floor(x)]+6,(x>1550?140:82)*(.33+rand()*.94),dark);
-  }
-  const near='#110d15';
-  ridge([[0,480],[230,560],[315,615],[580,715],[700,780],[1240,830],[1540,675],[1720,608],[2000,462]],42,near,136,14);
-  for(const [x,y,h] of [[20,606,580],[126,644,496],[210,703,437],[340,672,344],[392,692,263],[410,704,376],[469,725,283],[526,755,218],[563,765,142],[690,818,201],[1540,754,244],[1620,743,351],[1690,730,224],[1750,666,404],[1880,609,513],[1972,583,570]])pine(x,y,h,near);
-  rect(0,0,W,H,gradient(ctx.createRadialGradient(950,415,335,950,415,1100),[[0,'#09041000'],[.64,'#09041018'],[1,'#09041090']]));
-  const pixels=ctx.getImageData(0,0,W,H);
-  for(let i=0;i<pixels.data.length;i+=4){
-    const g=9*(rand()+rand()-1);
-    pixels.data[i]+=g;pixels.data[i+1]+=g;pixels.data[i+2]+=g;
-  }
-  ctx.putImageData(pixels,0,0);
-  return layer;
+// Local preview. No torrent, discovery or Cast calls are sent.
+function menu(open){
+ $('links').classList.toggle('open',open);
+ $('menu').setAttribute('aria-expanded',open);
 }
-const landscape = paintLandscape(), film = $('film').getContext('2d');
-function drawFrame(t){
-  film.drawImage(landscape,0,0);
-  film.strokeStyle='#401424';film.lineWidth=2.7;
-  for(const [dx,dy,w] of [[0,0,17],[47,-19,11],[-41,19,12],[78,6,8],[108,-9,7]]){
-    const x=dx+((t-1722)*15+1020+29120)%2240;
-    const y=200+dy+Math.sin(t*.85+dx)*5, k=Math.sin(t*4+dx)*w*.4;
-    film.beginPath();film.moveTo(x-w,y-k);film.quadraticCurveTo(x-w*.4,y-4,x,y+3);
-    film.quadraticCurveTo(x+w*.35,y-6,x+w,y-k-2);film.stroke();
-  }
-}
-// Real 4-client M5 Max benchmarks (3-run medians, SHA-256 verified, identical C mmap BEP 3/6/10 seeder).
-const benchmarks = {
-  speed: {
-    mode:'clients',
-    takeaway:'<mark>8.9× faster</mark> than Transmission, <mark>7.7× faster</mark> than aria2, and 27% faster than Rust at half the CPU.',
-    cols:['Client','Wire MiB/s ↑','MiB/s','CPU s/GiB'],
-    max:1057,
-    rows:[
-      ['BloodTorrent','Blood 0.2',1057,'1,057','1.22',true],
-      ['librqbit 9.1','Rust · 1.27× slower',835,'835','2.36',false],
-      ['aria2 1.37','C++ · 7.7× slower',137,'137','4.86',false],
-      ['Transmission 4.1.5','C++ · 8.9× slower',119,'119','2.30',false]
-    ]
-  },
-  single: {
-    mode:'clients',
-    takeaway:'<mark>24× faster</mark> than Transmission and <mark>2.8× faster</mark> than Rust on a single 128&nbsp;MiB seeder.',
-    cols:['Client','Wire MiB/s ↑','MiB/s','CPU s/GiB'],
-    max:1019,
-    rows:[
-      ['BloodTorrent','Blood 0.2 · 126 ms',1019,'1,019','1.28',true],
-      ['librqbit 9.1','Rust · 356 ms',360,'360','2.80',false],
-      ['aria2 1.37','C++ · 720 ms',178,'178','4.48',false],
-      ['Transmission 4.1.5','C++ · 3,017 ms',42,'42','2.48',false]
-    ]
-  },
-  stream: {
-    mode:'pair',
-    takeaway:'<mark>1% peak CPU</mark> while streaming live 1080p/720p MP4. Rust librqbit peaked at 54%.',
-    cols:['Live MP4','Lower ↓','Blood','Rust'],
-    rows:[
-      ['Time to play','',127,135,' ms'],
-      ['Peak CPU','54× lower',1,54,'%'],
-      ['Memory','2.7× less RAM',9,24,' MiB']
-    ]
-  },
-  footprint: {
-    mode:'clients',
-    takeaway:'<mark>1.7 MB binary</mark> with zero dynamic libs and zero open network ports at idle.',
-    cols:['Client','Engine binary ↓','Binary','Idle ports'],
-    max:15,
-    rows:[
-      ['BloodTorrent','Blood · 5.2 MB .app',1.7,'1.7 MB','0 (Unix)',true],
-      ['Transmission 4.1.5','C++ · 19 MB cellar',2.9,'2.9 MB','RPC + BT',false],
-      ['aria2 1.37','C++ · 5.7 MB cellar',3.2,'3.2 MB','On run',false],
-      ['librqbit 9.1','Rust binary',15.0,'15.0 MB','HTTP + BT',false]
-    ]
-  }
-};
-for(const [id,chart] of Object.entries(benchmarks)) {
-  const host = $(id).querySelector('.chart');
-  const addRow = (cells, cls='') => {
-    const tr = document.createElement('div');
-    tr.className = 'metric' + (cls ? ' ' + cls : '');
-    cells.forEach((html, idx) => {
-      const el = document.createElement('div');
-      el.innerHTML = html;
-      if (!cls.includes('legend') && idx === 1) {
-        el.className = 'bars' + (chart.mode === 'pair' ? ' pair' : '');
-        el.setAttribute('aria-hidden', 'true');
-      }
-      tr.append(el);
-    });
-    host.append(tr);
-  };
-  addRow(chart.cols, 'legend');
-  if (chart.mode === 'clients') {
-    for (const [name, sub, val, vtxt, col4, lead] of chart.rows) {
-      const pct = Math.max(3, (val / chart.max) * 100);
-      addRow([
-        '<span class="name">'+name+'</span><span class="sub">'+sub+'</span>',
-        '<i style="width:'+pct.toFixed(1)+'%"></i>',
-        vtxt,
-        col4
-      ], lead ? 'lead' : '');
-    }
-  } else {
-    for (const [name, sub, a, b, unit] of chart.rows) {
-      const m = Math.max(a, b, 1);
-      addRow([
-        '<span class="name">'+name+'</span>'+(sub ? '<span class="sub">'+sub+'</span>' : ''),
-        '<i style="width:'+(100*a/m).toFixed(1)+'%"></i><i style="width:'+(100*b/m).toFixed(1)+'%"></i>',
-        a.toLocaleString('en-US')+unit,
-        b.toLocaleString('en-US')+unit
-      ], 'lead');
-    }
-  }
-}
-function selectTab(tab){
-  const id=tab.getAttribute('aria-controls');
-  for(const item of tab.parentElement.children){
-    const on=item===tab;
-    item.setAttribute('aria-selected',String(on));item.tabIndex=on?0:-1;
-    $(item.getAttribute('aria-controls')).hidden=!on;
-  }
-  if(benchmarks[id])$('takeaway').innerHTML=benchmarks[id].takeaway;
-  if(id==='tui' && !playing && !userPaused && !matchMedia('(prefers-reduced-motion: reduce)').matches)togglePlayback();
-  if(id==='native')drawFrame(time);
-  closeDevices();
-}
+$('menu').onclick=()=>menu(!$('links').classList.contains('open'));
+document.addEventListener('click',e=>{
+ if(!e.target.closest('#menu'))menu(false);
+ if(!e.target.closest('#devices,#cast'))showDevices(false);
+});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){
+  if(!$('devices').hidden){showDevices(false);$('cast').focus()}
+  if($('links').classList.contains('open')){menu(false);$('menu').focus()}
+ }
+});
 for(const group of all('[role=tablist]')){
-  const tabs=[...group.children];
-  tabs.forEach((tab,i)=>{
-    tab.addEventListener('click',()=>selectTab(tab));
-    tab.addEventListener('keydown',e=>{
-      const n={ArrowRight:(i+1)%tabs.length,ArrowLeft:(i+tabs.length-1)%tabs.length,Home:0,End:tabs.length-1}[e.key];
-      if(n===undefined)return;
-      e.preventDefault();tabs[n].focus();selectTab(tabs[n]);
-    });
-    tab.tabIndex=i===0?0:-1;
+ const tabs=all('button',group);
+ function activate(tab){
+  tabs.forEach(b=>{
+   const select=b===tab;
+   b.setAttribute('aria-selected',select);
+   b.tabIndex=select?0:-1;
+   $(b.getAttribute('aria-controls')).hidden=!select;
   });
+  showDevices(false);
+ }
+ tabs.forEach((tab,i)=>{
+  tab.tabIndex=i?-1:0;
+  tab.onclick=()=>activate(tab);
+  tab.onkeydown=e=>{
+   const n={ArrowLeft:(i+tabs.length-1)%tabs.length,ArrowRight:(i+1)%tabs.length,Home:0,End:tabs.length-1}[e.key];
+   if(n===undefined)return;
+   e.preventDefault();tabs[n].focus();activate(tabs[n]);
+  };
+ });
 }
-$('takeaway').innerHTML=benchmarks.speed.takeaway;
-for(const a of all('[data-show]'))a.addEventListener('click',()=>selectTab($(a.dataset.show)));
-
 let toastTimer;
 function notify(text){
-  $('toast').hidden=false;$('toast').textContent=text;
-  clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,2100);
+ $('toast').hidden=false;$('toast').textContent=text;
+ clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,2400);
 }
-for (const button of all('.copy')){
-  const code=button.parentElement.querySelector('code');
-  button.setAttribute('aria-label','Copy '+code.textContent);
-  button.addEventListener('click',async()=>{
-    try{await navigator.clipboard.writeText(code.textContent)}
-    catch{
-      const range=document.createRange();range.selectNodeContents(code);
-      const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
-      if(!document.execCommand('copy')){notify('Text selected. Press ⌘C to copy.');return}
-      selection.removeAllRanges();
-    }
-    notify('Copied to clipboard');
-  });
+for(const b of all('.copy')){
+ b.onclick=async()=>{
+  const c=b.parentElement.querySelector('code');
+  try{await navigator.clipboard.writeText(c.textContent)}
+  catch{
+   const range=document.createRange(),sel=getSelection();range.selectNodeContents(c);
+   sel.removeAllRanges();sel.addRange(range);
+   if(!document.execCommand('copy')){notify('Selected. Press ⌘C to copy.');return}
+   sel.removeAllRanges();
+  }
+  notify('Copied to clipboard');
+ };
+}
+const files=[
+ ['Big.Buck.Bunny.2160p.HEVC.mkv','MKV','file','3.9 GB','Ready to watch','Watch now','Playing'],
+ ['Open.Symphony.No9.FLAC','FLAC · 12 files','note','402 MB','Ready to listen','Listen','Listening'],
+ ['Moby-Dick.epub','EPUB','book','1.1 MB','Ready to read','Read','Reading'],
+ ['ubuntu-26.04-arm64.iso','ISO','drive','5.8 GB','Downloading','Pause','Paused']
+];
+let target=0,active=-1,paused=false,selection=0;
+const devices=all('[data-cast]');
+function showDevices(show){
+ $('devices').hidden=!show;$('cast').setAttribute('aria-expanded',show);
+}
+function setDevice(i){
+ target=i;
+ $('output').textContent=$('device').textContent=devices[i].textContent;
+ $('cast').classList.toggle('remote',i>0);
+ devices.forEach((d,k)=>d.setAttribute('aria-pressed',k===i));
+ showDevices(false);updateFiles();
+}
+devices.forEach((d,i)=>d.onclick=()=>{setDevice(i);$('cast').focus()});
+$('cast').onclick=()=>showDevices($('devices').hidden);
+function doAction(i){
+ selection=i;
+ if(i===3)paused=!paused;
+ else{
+  active=active===i?-1:i;
+  if(active!==-1)notify(i===2?'Preview · Open Moby-Dick in Books':files[i][6]+' · '+devices[target].textContent+' · Preview');
+ }
+ updateFiles();
+}
+files.forEach(([name,type,symbol,size,label],i)=>{
+ const row=document.createElement('div');row.className='transfer'+(i!==3?' completed':'');
+ row.innerHTML='<div class="art">'+icon(symbol)+'</div><div class="fileblock"><div class="flex filetitle"><span class="filename">'+name+'</span><span class="extension">'+type+'</span></div><div class="meta"></div></div><div class="state"><span></span><div class="progress"><i style="width:'+(i===3?63.4:100)+'%"></i></div></div><button class="smallBtn'+(i===0?' hot':'')+'"></button>';
+ row.querySelector('button').onclick=()=>doAction(i);
+ $('queue').append(row);
+ const term=document.createElement('button');
+ term.className='screenline';
+ term.innerHTML='<span></span><span class="filename">'+name+'</span><span>'+size+'</span><span></span>';
+ term.onclick=()=>{selection=i;updateFiles()};
+ $('termlist').append(term);
+});
+function updateFiles(){
+ all('.transfer').forEach((row,i)=>{
+  const [name,type,symbol,size,label,command,playing]=files[i];
+  const on=i===3?paused:active===i;
+  const state=on?playing:label;
+  const action=on?(i===3?'Resume':i===2?'Close':'Pause'):command;
+  row.querySelector('.meta').textContent=size+' · '+(on&&i<2?state+' on '+devices[target].textContent:state);
+  row.querySelector('.state span').innerHTML=i===3?'63.4%':(on&&i<2?'<span class="signal" aria-label="Playing"><i></i><i></i><i></i><i></i><i></i></span>':'100%');
+  const b=row.querySelector('button');
+  b.innerHTML=icon(i===2?'book':action==='Pause'?'pause':'play')+action;
+  b.setAttribute('aria-label',action+' '+name);
+  const t=$('termlist').children[i];
+  t.classList.toggle('active',i===selection);t.setAttribute('aria-pressed',i===selection);
+  t.firstChild.textContent=i===selection?'›':'0'+(i+1);
+  t.lastChild.textContent=on?state:i===3?'63.4%':'100%';
+  if(i===selection)$('act').lastChild.textContent=action.toLowerCase();
+ });
+ $('speed').textContent=paused?'0 MiB/s':'8.4 MiB/s';
+}
+updateFiles();
+function changeList(library){
+ $('native').classList.toggle('inLibrary',library);
+ $('library').setAttribute('aria-pressed',library);
+ $('downloads').setAttribute('aria-pressed',!library);
+ $('queue').lastChild.hidden=library;
+}
+$('library').onclick=()=>changeList(true);
+$('downloads').onclick=()=>changeList(false);
+$('next').onclick=()=>{selection=(selection+1)%4;updateFiles()};
+$('act').onclick=()=>doAction(selection);
+$('change').onclick=()=>setDevice((target+1)%devices.length);
+$('tui').addEventListener('keydown',e=>{
+ if(e.ctrlKey||e.metaKey||e.altKey)return;
+ if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+  e.preventDefault();selection=(selection+(e.key==='ArrowDown'?1:3))%4;updateFiles();
+ }else if(e.key==='c')$('change').click();
+ else if(e.key===' '&&!e.target.closest('.controls')){e.preventDefault();doAction(selection)}
+});
+$('tui-tab').addEventListener('click',()=>$('tui').focus({preventScroll:true}));
+
+// Source: BloodTorrent 0.2.0, three runs on M5 Max. Durations in milliseconds.
+const clients=[
+ {name:'BloodTorrent',lang:'Blood',version:'0.2',speed:1057,ms:484,single:1019,one:126,mb:1.7},
+ {name:'librqbit',lang:'Rust',version:'9.1',speed:835,ms:613,single:360,one:356,mb:15},
+ {name:'aria2',lang:'C++',version:'1.37',speed:137,ms:3745,single:178,one:720,mb:3.2},
+ {name:'Transmission',lang:'C++',version:'4.1.5',speed:119,ms:4301,single:42,one:3017,mb:2.9}
+];
+const fmt=n=>n.toLocaleString('en-US');
+const lanes=clients.map(c=>{
+ const lane=document.createElement('div');lane.className='lane';
+ lane.innerHTML='<div class="lanerow"><b>'+c.name+'<small>'+c.lang+'</small></b><span>'+fmt(c.speed)+' MiB/s</span><time title="'+fmt(c.ms)+' ms"></time></div><div class="wrapticks"><div class="ticks"><i></i></div></div>';
+ $('lanes').append(lane);
+ return {bar:lane.querySelector('i'),timer:lane.querySelector('time'),ms:c.ms};
+});
+const matrix=$('matrix').getContext('2d');
+let counted=-1;
+function checkPieces(count){
+ if(count===counted)return;
+ if(count<counted){matrix.clearRect(0,0,matrix.canvas.width,matrix.canvas.height);counted=0}
+ for(let n=Math.max(counted,0);n<count;n++){
+  const j=n*601%2048;
+  matrix.fillStyle=['#eb2d22','#fc4437','#b8201d','#db221c','#ff5242'][(j*73+n%11)%5];
+  matrix.fillRect((j%128)*12+1,Math.floor(j/128)*12+1,9,9);
+ }
+ counted=count;
+ $('verified').textContent=fmt(count)+' PIECES VERIFIED';
+ $('proofMark').textContent=count===2048?'SHA-256 IDENTICAL':'VERIFYING';
+}
+function renderRace(elapsed){
+ lanes.forEach(({timer,ms,bar})=>{
+  bar.style.transform='scaleX('+Math.min(1,elapsed/ms)+')';
+  timer.textContent=(Math.min(ms,elapsed)/1000).toFixed(2)+' s';
+ });
+ const done=Math.min(484,elapsed);
+ checkPieces(Math.floor(done/484*2048));
+ $('verifyTime').textContent=(done/1000).toFixed(2)+' s';
+ $('raceStatus').textContent=elapsed>=4301?'WIRE TIME':elapsed<484?'RACING':'BLOODTORRENT FINISHED';
+}
+let frame=0,started=false;
+function replay(){
+ started=true;cancelAnimationFrame(frame);
+ const start=performance.now();
+ function tick(now){
+  const elapsed=Math.max(0,now-start);renderRace(elapsed);
+  if(elapsed<4301)frame=requestAnimationFrame(tick);
+ }
+ tick(start);
 }
 
-// One local playback state drives the native window and terminal UI.
-let time=Number($('seek').value), playing=false, userPaused=false, lastTick, frameId;
-const end=Number($('seek').max);
-const pad=n=>String(n).padStart(2,'0');
-function timestamp(t) {return (t>=3600?Math.floor(t/3600)+':':'')+pad(Math.floor(t/60)%60)+':'+pad(Math.floor(t)%60)}
-function updatePlayer(){
-  const at=time/end*100, ts=timestamp(time);
-  $('seek').value=Math.floor(time);
-  $('seek').setAttribute('aria-valuetext',ts+' of 1:30:00');
-  for(const el of [$('seek'),document.querySelector('.pieces')]){
-    el.style.setProperty('--at',at+'%');el.style.setProperty('--buffer',Math.min(100,at+14)+'%');
+$('replay').onclick=replay;
+renderRace(4301);
+const raceObserver=new IntersectionObserver(([entry])=>{
+ if(!entry.isIntersecting)return;
+ if(!started&&!reduce.matches)replay();
+ raceObserver.disconnect();
+},{threshold:.36});
+raceObserver.observe($('race'));
+
+function measurement(title,callout,rows){
+ const g=document.createElement('div');g.className='group';
+ const max=Math.max(...rows.map(r=>r[2]));
+ g.innerHTML='<h3 class="flex space">'+title+'<span>'+callout+'</span></h3>'+rows.map(([name,detail,value,text],i)=>
+  '<div class="metric '+(i===0?'lead':'')+'"><div>'+name+'<small>'+detail+'</small></div><div class="pillbar"><i style="width:'+(100*value/max)+'%"></i></div><b>'+text+'</b></div>'
+ ).join('');
+ $('results').append(g);
+}
+measurement('512 MiB × 4 seeders','8.9× vs. Transmission',clients.map(c=>[c.name,fmt(c.ms)+' ms',c.speed,fmt(c.speed)+' MiB/s']));
+measurement('128 MiB × 1 seeder','24× vs. Transmission',clients.map(c=>[c.name,fmt(c.one)+' ms',c.single,fmt(c.single)+' MiB/s']));
+measurement('Live MP4 stream','54× less CPU',[
+ ['BloodTorrent','127 ms PLAY · <span style="white-space:nowrap">9 MiB RSS</span>',1,'1% CPU'],
+ ['librqbit','135 ms PLAY · <span style="white-space:nowrap">24 MiB RSS</span>',54,'54% CPU']
+]);
+measurement('Engine footprint','11% of librqbit’s size',clients.map(c=>[c.name,c.lang+' · '+c.version,c.mb,c.mb.toFixed(1)+' MB']));
+
+// A deterministic density field for the vapor and the water surface.
+let seed=37567;
+const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296);
+const field=Float32Array.from({length:65536},()=>random()-.5);
+function noise(x,y){
+ let ix=Math.floor(x),iy=Math.floor(y),a=x-ix,b=y-iy;
+ a=a*a*(3-2*a);b=b*b*(3-2*b);
+ const left=ix&255,right=(ix+1)&255,top=(iy&255)<<8,bottom=((iy+1)&255)<<8;
+ return (field[top+left]*(1-a)+field[top+right]*a)*(1-b)+(field[bottom+left]*(1-a)+field[bottom+right]*a)*b;
+}
+function turbulence(x,y){
+ let s=0,w=1;
+ for(let j=0;j<7;j++){
+  s+=noise(x,y)*w;
+  const rot=x*1.66-y*1.17;
+  y=x*1.17+y*1.66;x=rot;w*=.56;
+ }
+ return s;
+}
+function layer(w,h){
+ const c=document.createElement('canvas');c.width=w;c.height=h;return c;
+}
+function volume(){
+ const canvas=layer(820,210),ctx=canvas.getContext('2d');
+ const frame=ctx.createImageData(canvas.width,canvas.height),p=frame.data;
+ for(let y=0,i=0;y<210;y++)for(let x=0;x<820;x++,i+=4){
+  const u=x/86,v=y/104;
+  const w=turbulence(u+8.2,v+9.34),b=turbulence(u+4+w,v+4.8+w*.5);
+  const a=turbulence(u+1.54*b+2,v+1.7*w+b*.59+9);
+  const s=Math.max(0,.47+a*.64+b*.58);
+  const k=s*s*(.47+y/330)+random()*.04;
+  p[i]=k*158;p[i+1]=k*8;p[i+2]=k*8;p[i+3]=255;
+ }
+ ctx.putImageData(frame,0,0);
+ return canvas;
+}
+const vapor=volume();
+const motes=Array.from({length:125},()=>[random(),random(),random(),random()]);
+const scenes=all('.seascape').map(root=>{
+ const sky=root.querySelector('.sky'),water=root.querySelector('.foam');
+ const atmosphere=sky.getContext('2d'),surface=water.getContext('2d');
+ const title=root.querySelector('.monument'),letters=title.firstElementChild;
+ let W,H,above,src,wetPixels,glow,cap,shimmer;
+ function size(){
+  const bounds=water.getBoundingClientRect(),heading=title.getBoundingClientRect();
+  if(!bounds.width)return;
+  W=water.width=sky.width=Math.min(1680,Math.floor(bounds.width*Math.min(2,devicePixelRatio)));
+  const scale=W/bounds.width;
+  H=water.height=Math.round(bounds.height*scale);
+  above=sky.height=Math.round(sky.getBoundingClientRect().height*scale);
+  cap=Math.round(heading.height*scale);
+  const stencil=layer(W,cap+6),pen=stencil.getContext('2d',{willReadFrequently:true});
+  const style=getComputedStyle(letters);
+  pen.font=style.fontSize+' '+style.fontFamily;
+  pen.letterSpacing=style.letterSpacing;
+  const m=pen.measureText(letters.textContent);
+  const sx=heading.width/(m.actualBoundingBoxLeft+m.actualBoundingBoxRight),sy=heading.height/m.actualBoundingBoxAscent;
+  const offset=100+((m.fontBoundingBoxAscent??178)-(m.fontBoundingBoxDescent??43))/2;
+  letters.style.transform='scale('+sx+','+sy+') translate('+m.actualBoundingBoxLeft+'px,'+(m.actualBoundingBoxAscent-offset)+'px)';
+  letters.style.opacity=1;
+  pen.translate((W-heading.width*scale)/2,cap);
+  pen.scale(sx*scale,sy*scale);
+  pen.fillStyle=pen.strokeStyle='#fff';pen.lineWidth=2.6;
+  pen.fillText(letters.textContent,m.actualBoundingBoxLeft,0);
+  pen.strokeText(letters.textContent,m.actualBoundingBoxLeft,0);
+  src=pen.getImageData(0,0,W,cap+6).data;
+  wetPixels=surface.createImageData(W,H);
+  glow=atmosphere.createLinearGradient(0,0,0,above);
+  glow.addColorStop(0,'#080203');glow.addColorStop(.62,'#2b0104');glow.addColorStop(1,'#540008');
+  shimmer=atmosphere.createRadialGradient(W*.5,above*.76,W*.04,W*.5,above*.76,W*.57);
+  shimmer.addColorStop(0,'#9e121340');shimmer.addColorStop(.65,'#6f06052e');shimmer.addColorStop(1,'#020101e8');
+  paint(0);
+ }
+ function paint(t){
+  if(!W)return;
+  const c=atmosphere;
+  c.fillStyle=glow;c.fillRect(0,0,W,above);
+  c.globalCompositeOperation='screen';
+  c.globalAlpha=.55;
+  c.drawImage(vapor,-W*(.12+.095*Math.sin(.11*t)),above*(-.2+.13*Math.sin(.19*t)),1.26*W,above*1.4);
+  c.globalAlpha=.29;c.save();c.translate(W,0);c.scale(-1,1);
+  c.drawImage(vapor,-W*(.22+.18*Math.cos(.07*t)),above*(-.39+.09*Math.sin(.23*t)),W*1.42,above*1.6);
+  c.restore();c.globalAlpha=1;c.globalCompositeOperation='source-over';
+  c.fillStyle=shimmer;c.fillRect(0,0,W,above);
+  for(const [u,v,lum,speed] of motes){
+   const x=W*(u+.005*Math.sin(t*speed+v*62)),y=(1-(v+.026*t*speed)%1)*above;
+   const d=.42+lum*W/1250;
+   c.fillStyle='rgba(255,83,51,'+(.04+lum*.72*y/above)+')';
+   c.fillRect(x,y,d,d);
   }
-  for(const el of all('.elapsed'))el.textContent=ts;
-  $('percent').textContent=Math.round(at)+'%';
-  $('caption').textContent=['[wind in the pines]','The last light slips behind the ridge.','[birds calling in the distance]'][Math.floor(time/6)%3];
-  if(!$('native').hidden)drawFrame(time);
-}
-function tick(now){
-  if(!playing)return;
-  if(now-lastTick>=($('native').hidden?250:50)){
-    time=Math.min(end,time+(now-lastTick)/1000);lastTick=now;updatePlayer();
-    if(time>=end){togglePlayback();return}
+  // Project a reversed glyph mask through several wave bands.
+  const p=wetPixels.data;
+  let j=0;
+  for(let y=0;y<H;y++){
+   const f=y/H,dist=Math.sqrt(f+.032),hz=21*dist+3.5*f;
+   const fade=Math.pow(1-f,1.18),spread=f+.018;
+   const roll=2.75*noise(7,hz*1.2-t*.86);
+   const swell=Math.sin(hz*1.88-t*1.85);
+   for(let x=0;x<W;x++,j+=4){
+    const u=x/W-.5;
+    const ripple=noise(u*12+3.1+t*.16,hz*.54+t*.33);
+    const ring=Math.sin( Math.sqrt(300*u*u+(.17-f)*(.17-f)*399)*3.6-t*2.75+ripple*1.9 );
+    const drift=noise(u*27-t*.12,hz*1.9+ripple*1.8-t*.56+ring*.18);
+    const fine=noise(u*76+ripple*2,hz*6.8-t*1.24);
+    const wave=drift*.44+fine*.18+.23*swell+.19*roll+ripple+.27*ring;
+    const dx=W*spread*(.049*wave+.009*roll+.045*u);
+    const dy=cap*(f*1.16+spread*(drift*.76+ripple*.82+fine*.23+roll*.08+.23*ring));
+    const xx=Math.round(x+dx),yy=Math.max(0,Math.round(cap-2-Math.abs(dy)));
+    const a=(xx<0||xx>=W||yy<=0)?0:src[4*(yy*W+xx)+3];
+    const band=Math.max(0,drift+ripple*.29+.49*fine+.1*roll+.16*swell+ring*.21);
+    const spark=band*band*band*330;
+    const light=(a*(.74+wave*.36+.46*fine)+spark+Math.max(0,wave+.55)*34+15)*fade*Math.min(1,(.54-Math.abs(u))*7);
+    p[j]=7+light;p[j+1]=1+light*.081+spark*fade*.077;p[j+2]=3+light*.089;p[j+3]=255;
+   }
   }
-  frameId=requestAnimationFrame(tick);
-}
-function togglePlayback(){
-  playing=!playing;userPaused=!playing;
-  if(playing&&time>=end)time=0;
-  $('play').querySelector('use').setAttribute('href',playing?'#i-pause':'#i-play');
-  $('play').setAttribute('aria-label',playing?'Pause preview':'Play preview');
-  $('termplay').textContent=playing?'Ⅱ Pause':'▶ Play';
-  $('status').textContent=playing?'PLAYING':'PAUSED';
-  if(playing){lastTick=performance.now();frameId=requestAnimationFrame(tick)}
-  else cancelAnimationFrame(frameId);
-  updatePlayer();
-}
-function seekTo(t){time=Math.max(0,Math.min(t,end));lastTick=performance.now();updatePlayer()}
-for(const id of ['play','termplay','space','film'])$(id).onclick=togglePlayback;
-for(const id of ['back','left'])$(id).onclick=()=>seekTo(time-10);
-$('seek').oninput=e=>seekTo(+e.target.value);
-$('cc').onclick=()=>{
-  $('caption').hidden=!$('caption').hidden;
-  $('cc').setAttribute('aria-pressed',String(!$('caption').hidden));
-};
-function closeDevices(){$('devices').hidden=true;$('cast').setAttribute('aria-expanded','false')}
-function chooseDevice(name){
-  $('cast').classList.toggle('local',name==='Mac');
-  $('cast').querySelector('.icon use').setAttribute('href',name==='Mac'?'#i-mac':'#i-cast');
-  $('termcast').querySelector('use').setAttribute('href',name==='Mac'?'#i-mac':'#i-cast');
-  $('device').textContent=name;$('termcast').querySelector('span').textContent=name;
-  for(const el of all('[data-device]'))el.setAttribute('aria-pressed',String(el.dataset.device===name));
-  closeDevices();
-}
-$('cast').onclick=()=>{
-  $('devices').hidden=!$('devices').hidden;$('cast').setAttribute('aria-expanded',String(!$('devices').hidden));
-};
-for(const el of all('[data-device]'))el.onclick=()=>{chooseDevice(el.dataset.device);$('cast').focus()};
-document.addEventListener('click',e=>{if(!e.target.closest('#cast,#devices'))closeDevices()});
-$('termcast').onclick=$('c').onclick=()=>chooseDevice($('device').textContent==='Mac'?'Living Room':'Mac');
-function fullscreenState(){
-  const full=document.fullscreenElement||$('native').classList.contains('expanded');
-  $('full').setAttribute('aria-label',full?'Exit fullscreen':'Enter fullscreen');
-  $('full').querySelector('use').setAttribute('href',full?'#i-exit':'#i-full');
-}
-document.addEventListener('fullscreenchange',fullscreenState);
-$('full').onclick=async()=>{
-  const app=$('native');
-  if(document.fullscreenElement){await document.exitFullscreen();return}
-  if(!app.classList.contains('expanded')&&app.requestFullscreen){
-    try{await app.requestFullscreen();return}catch{}
-  }
-  app.classList.toggle('expanded');fullscreenState();
-};
-document.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){
-    if(!$('devices').hidden){closeDevices();$('cast').focus()}
-    $('native').classList.remove('expanded');fullscreenState();return;
-  }
-  if(e.ctrlKey||e.metaKey||e.altKey||$('tui').hidden||e.target.closest('input,summary'))return;
-  if(!e.target.closest('#tui,#tui-tab')||(e.target.closest('#tui button')&&e.key===' '))return;
-  if(e.key==='c')$('termcast').click();
-  if(e.key===' '){e.preventDefault();togglePlayback()}
-  if(e.key==='ArrowLeft'&&e.target.closest('#tui')){e.preventDefault();seekTo(time-10)}
+  surface.putImageData(wetPixels,0,0);
+ }
+ size();
+ new ResizeObserver(size).observe(root);
+ return {root,paint,visible:false};
 });
-updatePlayer();
+const visibility=new IntersectionObserver(entries=>{
+ for(const entry of entries)scenes.find(s=>s.root===entry.target).visible=entry.isIntersecting;
+});
+scenes.forEach(s=>visibility.observe(s.root));
+let then=0;
+function animate(now){
+ if(!reduce.matches&&now-then>48){
+  for(const scene of scenes)if(scene.visible)scene.paint(now/1000);
+  then=now;
+ }
+ requestAnimationFrame(animate);
+}
+requestAnimationFrame(animate);
 </script>
 </body>
 </html>
