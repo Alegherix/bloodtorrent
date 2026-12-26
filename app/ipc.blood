@@ -3,10 +3,41 @@
 /// plus macOS `NSOpenPanel` file picker and clipboard helpers.
 namespace torr_app.ipc
 
-@derive(abi.C)
-pub extern service NativeBridge {
-    fn unix_connect(path_bytes: [u8], path_len: u64) -> i32 = "unix_connect"
-    fn pick_media_file(mut out_buf: [u8], out_cap: u64) -> u64 = "pick_media_file"
+/// Thread-safe POSIX IPC & self-pipe wakeup bridge (safe to call from background worker threads).
+pub shareable extern service IpcBridge {
+    fn unix_connect(path_bytes: [u8]) -> i32 = "unix_connect"
+    fn wake_pipe_open(mut out_fds: [i32]) -> i32 = "wake_pipe_open"
+    fn wake_pipe_signal(wfd: i32) = "wake_pipe_signal"
+    fn wake_pipe_drain(rfd: i32) = "wake_pipe_drain"
+    fn wake_pipe_close(fd: i32) = "wake_pipe_close"
+}
+
+/// Main-thread-only macOS AppKit bridge (NSOpenPanel & NSPasteboard).
+pub extern service MacUiBridge {
+    fn pick_media_file(mut out_buf: [u8]) -> u64 = "pick_media_file"
+    fn read_clipboard_native(mut out_buf: [u8]) -> u64 = "read_clipboard_native"
+}
+
+pub fn open_wake_pipe() -> (i32, i32) needs { IpcBridge } {
+    let fds: Vec<i32> = [-1i32, -1i32]
+    if IpcBridge.wake_pipe_open(mut fds) == 0i32 {
+        (fds[0], fds[1])
+    } else {
+        (-1i32, -1i32)
+    }
+}
+
+pub fn signal_wake(wfd: i32) needs { IpcBridge } {
+    IpcBridge.wake_pipe_signal(wfd)
+}
+
+pub fn drain_wake(rfd: i32) needs { IpcBridge } {
+    IpcBridge.wake_pipe_drain(rfd)
+}
+
+pub fn close_wake_pipe(rfd: i32, wfd: i32) needs { IpcBridge } {
+    IpcBridge.wake_pipe_close(rfd)
+    IpcBridge.wake_pipe_close(wfd)
 }
 
 pub fn format_f64_1(v: f64) -> str {
@@ -126,9 +157,9 @@ pub fn parse_error_msg(body: str, fallback: str) -> str {
     if m.is_empty() { fallback } else { m }
 }
 
-pub fn call(sock_path: str, method: str, path: str, body: Option<str>) -> Option<(u16, str)> needs { std.sys.Net, std.os.Libc, NativeBridge } {
+pub fn call(sock_path: str, method: str, path: str, body: Option<str>) -> Option<(u16, str)> needs { std.sys.Net, std.os.Libc, IpcBridge } {
     let pbytes: [u8] = sock_path
-    let raw_fd = NativeBridge.unix_connect(pbytes, pbytes.len())
+    let raw_fd = IpcBridge.unix_connect(pbytes)
     if raw_fd < 0i32 { return .None }
     let fd = std.os.from_raw(raw_fd)
     defer std.sys.Net.close_quiet(move fd)
@@ -182,12 +213,11 @@ pub fn call(sock_path: str, method: str, path: str, body: Option<str>) -> Option
     .Some((code, slice_to_str(rr2[he..bend])))
 }
 
-pub fn spawn_daemon() -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    let h = home_dir()
+pub fn spawn_daemon(home: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     let cands: Vec<str> = []
-    if !h.is_empty() {
-        cands.push("$h/.local/bin/bloodtorrent")
-        cands.push("$h/.local/bin/torr")
+    if !home.is_empty() {
+        cands.push("$home/.local/bin/bloodtorrent")
+        cands.push("$home/.local/bin/torr")
     }
     cands.push("/Applications/BloodTorrent.app/Contents/MacOS/bloodtorrent-cli")
     cands.push("/usr/local/bin/bloodtorrent")
@@ -214,20 +244,13 @@ pub fn spawn_daemon() -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process }
     } catch { _ => false }
 }
 
-pub fn read_clipboard() -> str needs { std.sys.Process } {
-    let cmd = std.sys.Command {
-        program: "/usr/bin/pbpaste",
-        args: [],
-        cwd: "",
-        stdout: std.sys.Stream.Capture,
-        stderr: std.sys.Stream.Null,
-        timeout_ns: 2_000_000_000u64,
-    }
-    try {
-        let out = std.sys.Process.run(cmd)?
-        let raw: [u8] = out.stdout
-        slice_to_str(raw).trim()
-    } catch { _ => "" }
+pub fn read_clipboard() -> str needs { MacUiBridge } {
+    let buf: Vec<u8> = Vec.with_capacity(8192u64)
+    for _ in 0u64..8192u64 { buf.push(0u8) }
+    let n = MacUiBridge.read_clipboard_native(mut buf)
+    if n == 0u64 { return "" }
+    let raw: [u8] = buf
+    slice_to_str(raw[0..n]).trim()
 }
 
 pub fn open_path(path: str) needs { std.sys.Process } {
@@ -252,10 +275,10 @@ pub fn open_path(path: str) needs { std.sys.Process } {
     }
 }
 
-pub fn pick_file() -> str needs { NativeBridge } {
+pub fn pick_file() -> str needs { MacUiBridge } {
     let buf: Vec<u8> = Vec.with_capacity(4096u64)
     for _ in 0u64..4096u64 { buf.push(0u8) }
-    let n = NativeBridge.pick_media_file(mut buf, 4096u64)
+    let n = MacUiBridge.pick_media_file(mut buf)
     if n == 0u64 { return "" }
     let raw: [u8] = buf
     slice_to_str(raw[0..n])

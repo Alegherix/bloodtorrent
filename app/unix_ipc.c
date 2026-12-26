@@ -78,3 +78,66 @@ uint64_t pick_media_file(uint8_t *out_buf, uint64_t out_cap) {
     return 0;
 #endif
 }
+
+// Instant native macOS NSPasteboard text read (<0.05ms vs spawning /usr/bin/pbpaste).
+uint64_t read_clipboard_native(uint8_t *out_buf, uint64_t out_cap) {
+#ifdef __APPLE__
+    if (!out_buf || out_cap < 2) return 0;
+    typedef id (*MsgId)(id, SEL);
+    typedef id (*MsgIdId)(id, SEL, id);
+    typedef id (*MsgIdCStr)(id, SEL, const char *);
+    typedef const char *(*MsgCStr)(id, SEL);
+
+    id cls_pb = (id)objc_getClass("NSPasteboard");
+    id cls_str = (id)objc_getClass("NSString");
+    if (!cls_pb || !cls_str) return 0;
+    id pb = ((MsgId)objc_msgSend)(cls_pb, sel_registerName("generalPasteboard"));
+    if (!pb) return 0;
+    id ptype = ((MsgIdCStr)objc_msgSend)(cls_str, sel_registerName("stringWithUTF8String:"), "public.utf8-plain-text");
+    if (!ptype) return 0;
+    id str_val = ((MsgIdId)objc_msgSend)(pb, sel_registerName("stringForType:"), ptype);
+    if (!str_val) return 0;
+    const char *cstr = ((MsgCStr)objc_msgSend)(str_val, sel_registerName("UTF8String"));
+    if (!cstr) return 0;
+    size_t len = strlen(cstr);
+    if (len == 0) return 0;
+    if (len >= (size_t)out_cap) len = (size_t)out_cap - 1;
+    memcpy(out_buf, cstr, len);
+    return (uint64_t)len;
+#else
+    (void)out_buf;
+    (void)out_cap;
+    return 0;
+#endif
+}
+
+// Non-blocking self-pipe for instant CFRunLoop fd wakeups (`Shell.fd`) from background I/O threads.
+int32_t wake_pipe_open(int32_t *out_fds, uint64_t out_cap) {
+    if (!out_fds || out_cap < 2) return -1;
+    int fds[2];
+    if (pipe(fds) != 0) return -1;
+    for (int i = 0; i < 2; i++) {
+        int fl = fcntl(fds[i], F_GETFL, 0);
+        if (fl >= 0) fcntl(fds[i], F_SETFL, fl | O_NONBLOCK);
+        fcntl(fds[i], F_SETFD, FD_CLOEXEC);
+    }
+    out_fds[0] = (int32_t)fds[0];
+    out_fds[1] = (int32_t)fds[1];
+    return 0;
+}
+
+void wake_pipe_signal(int32_t wfd) {
+    if (wfd < 0) return;
+    uint8_t b = 1;
+    (void)write(wfd, &b, 1);
+}
+
+void wake_pipe_drain(int32_t rfd) {
+    if (rfd < 0) return;
+    uint8_t buf[64];
+    while (read(rfd, buf, sizeof(buf)) > 0) {}
+}
+
+void wake_pipe_close(int32_t fd) {
+    if (fd >= 0) close(fd);
+}

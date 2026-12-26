@@ -6,7 +6,15 @@ Package {
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
     ]
     ffi: Ffi {
-        symbols: ["unix_connect", "pick_media_file"]
+        symbols: [
+            "unix_connect",
+            "pick_media_file",
+            "wake_pipe_open",
+            "wake_pipe_signal",
+            "wake_pipe_drain",
+            "wake_pipe_close",
+            "read_clipboard_native",
+        ]
         common: Link {
             c_sources: ["unix_ipc.c"]
         }
