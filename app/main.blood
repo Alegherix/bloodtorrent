@@ -267,7 +267,8 @@ priv fn play_on_selected_output(mut st: AppState, hash_opt: Option<str>, file_op
         return
     }
 
-    if st.target_busy && !st.allow_busy_tv {
+    let already_our_cast = st.cast_active && st.cast_device == st.target_name
+    if st.target_busy && !st.allow_busy_tv && !already_our_cast {
         set_toast(mut st, "${st.target_name} is currently in use. Click 'Play anyway' to switch.", true)
         return
     }
@@ -292,10 +293,16 @@ priv fn play_on_selected_output(mut st: AppState, hash_opt: Option<str>, file_op
     match torr_app.ipc.call(st.sock_path, "POST", "/api/v1/cast/play", .Some(std.bytes.Bytes.into_str_lossy(move p))) {
         .Some((code, body)) => {
             if code == 200u16 {
-                set_toast(mut st, "Now casting to ${st.target_name}", false)
+                let raw: [u8] = body
+                let cstate = try { std.json.Cursor.new(raw).field("state")?.as_str()? } catch { _ => "" }
+                if cstate == "PLAYING" || cstate == "BUFFERING" || cstate == "PAUSED" {
+                    set_toast(mut st, "Playing on ${st.target_name}", false)
+                } else {
+                    set_toast(mut st, "Started on ${st.target_name} ($cstate)", false)
+                }
                 sync_live(mut st)
             } else {
-                set_toast(mut st, torr_app.ipc.parse_error_msg(body, "Could not connect to ${st.target_name}"), true)
+                set_toast(mut st, torr_app.ipc.parse_error_msg(body, "Could not cast to ${st.target_name}"), true)
             }
         },
         .None => set_toast(mut st, "Could not connect to ${st.target_name}", true),
@@ -317,10 +324,10 @@ priv fn launch_source(mut st: AppState, raw_src: str) needs { std.sys.Env, std.s
         let p = std.bytes.Bytes.with_capacity(256u64)
         p.push_str("{\"source\":")
         torr_app.ipc.push_json_str(mut p, src)
-        p.push_str(",\"stream_mode\":true}")
+        p.push_str(",\"stream_mode\":true,\"wait_ms\":15000}")
         match torr_app.ipc.call(st.sock_path, "POST", "/api/v1/torrents", .Some(std.bytes.Bytes.into_str_lossy(move p))) {
             .Some((code, body)) => {
-                if code == 200u16 || code == 201u16 {
+                if code == 200u16 || code == 201u16 || code == 202u16 {
                     st.input_source = ""
                     st.active_tab = 0u8
                     let raw: [u8] = body
@@ -885,7 +892,15 @@ priv fn draw_app(st: AppState, mut v: ui.View<Msg>) {
                     draw_icon(mut v, "rem-ic", "tv.fill", 15.0, c_crimson_hi())
                     v.col("rem-info", ui.Box { w: .Hug, h: .Hug, gap: 1.0 }, { mut v =>
                         v.text("rem-t", st.cast_title, st_label)
-                        v.text("rem-s", "${st.cast_device} · ${torr_app.ipc.fmt_clock(st.cast_time)} / ${torr_app.ipc.fmt_clock(st.cast_duration)}", st_muted_txt)
+                        let state_lbl = if st.cast_state == "PAUSED" { "Paused" } else if st.cast_state == "BUFFERING" { "Buffering" } else if st.cast_state == "PLAYING" { "Playing" } else { st.cast_state }
+                        let sub_line = if st.cast_state == "BUFFERING" && st.cast_time < 1.0 {
+                            "${st.cast_device} · Buffering..."
+                        } else if st.cast_duration > 0.0 {
+                            "${st.cast_device} · $state_lbl · ${torr_app.ipc.fmt_clock(st.cast_time)} / ${torr_app.ipc.fmt_clock(st.cast_duration)}"
+                        } else {
+                            "${st.cast_device} · $state_lbl · ${torr_app.ipc.fmt_clock(st.cast_time)}"
+                        }
+                        v.text("rem-s", sub_line, st_muted_txt)
                     })
                 })
                 v.row("rem-r", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }, { mut v =>

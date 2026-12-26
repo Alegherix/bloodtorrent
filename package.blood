@@ -17,6 +17,8 @@ Package {
             "unix_listen",
             "unix_accept_nb",
             "unix_connect",
+            "cast_kill_pgroup",
+            "cast_pid_alive",
         ]
         macos: Link {
             c_sources: ["cast_tls.c"]

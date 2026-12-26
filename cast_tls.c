@@ -13,6 +13,8 @@
 #include <sys/statvfs.h>
 #include <sys/un.h>
 #include <fcntl.h>
+#include <signal.h>
+#include <sys/wait.h>
 #include <netinet/in.h>
 #include <os/lock.h>
 #include <dispatch/dispatch.h>
@@ -535,4 +537,21 @@ int32_t cast_discover_json(uint8_t *out_buf, uint64_t out_cap, int32_t timeout_m
     }
     pos = append_raw(out, cap, pos, "]}");
     return (int32_t)pos;
+}
+
+// Terminate a background ffmpeg process group cleanly and reap if direct child.
+void cast_kill_pgroup(int32_t pid) {
+    if (pid <= 1) return;
+    kill(-pid, SIGTERM);
+    kill(pid, SIGTERM);
+    (void)waitpid(pid, NULL, WNOHANG);
+}
+
+// Return 1 if `pid` is still running, 0 if exited/gone (reaping zombie if direct child).
+int32_t cast_pid_alive(int32_t pid) {
+    if (pid <= 1) return 0;
+    int st = 0;
+    pid_t w = waitpid(pid, &st, WNOHANG);
+    if (w == pid) return 0;
+    return (kill(pid, 0) == 0) ? 1 : 0;
 }

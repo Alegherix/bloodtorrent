@@ -43,6 +43,8 @@ pub shareable extern service OsExt {
     fn unix_listen(path: [u8]) -> i32 = "unix_listen"
     fn unix_accept_nb(lfd: i32) -> i32 = "unix_accept_nb"
     fn unix_connect(path: [u8]) -> i32 = "unix_connect"
+    fn cast_kill_pgroup(pid: i32) = "cast_kill_pgroup"
+    fn cast_pid_alive(pid: i32) -> i32 = "cast_pid_alive"
 }
 
 /// Default owner-only Unix domain socket path (`~/.local/state/torr/torr.sock`, zero open TCP ports!).
