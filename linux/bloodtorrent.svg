@@ -1,1 +1,45 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" fill="none"><defs><linearGradient id="ruby-r" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff5363"/><stop offset="1" stop-color="#e51d32"/></linearGradient><linearGradient id="ruby-l" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f02438"/><stop offset="1" stop-color="#b50d20"/></linearGradient></defs><g><path fill="url(#ruby-r)" d="M16 1.8 C16 1.8 6 13.4 6 20.2 A10 10 0 0 0 26 20.2 C26 13.4 16 1.8 16 1.8 Z M12.4 12.4 L22.8 18.4 L12.4 24.4 Z"/><path fill="url(#ruby-l)" d="M16 1.8 C16 1.8 6 13.4 6 20.2 A10 10 0 0 0 16 30.2 L15.2 10.6 Z M12.4 12.4 L15.343 14.098 L15.686 22.504 L12.4 24.4 Z"/><polygon fill="#ff6675" points="16,1.8 15.2,10.6 25.5,18.2" opacity=".52"/><polygon fill="#9e0819" points="16,30.2 26,20.2 21.8,26.8" opacity=".65"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <clipPath id="drop-clip">
+      <path d="M32 6.8 C32 6.8 14.5 27.1 14.5 39.2 A17.5 17.5 0 0 0 49.5 39.2 C49.5 27.1 32 6.8 32 6.8 Z"/>
+    </clipPath>
+    <linearGradient id="ruby-base" x1="14.5" y1="6.8" x2="49.5" y2="56.7" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff4859"/>
+      <stop offset="0.55" stop-color="#e3152c"/>
+      <stop offset="1" stop-color="#9e0719"/>
+    </linearGradient>
+    <linearGradient id="ruby-ur" x1="32" y1="6.8" x2="49.5" y2="37" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff5e6d"/>
+      <stop offset="1" stop-color="#ff293e"/>
+    </linearGradient>
+    <linearGradient id="ruby-ul" x1="32" y1="6.8" x2="14.5" y2="39" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ea1830"/>
+      <stop offset="1" stop-color="#bf0b20"/>
+    </linearGradient>
+    <linearGradient id="ruby-bevel" x1="25" y1="45" x2="49" y2="36" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff3045"/>
+      <stop offset="1" stop-color="#ff4c5e"/>
+    </linearGradient>
+    <linearGradient id="ruby-ll" x1="14.5" y1="35" x2="32" y2="56.7" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#b8091d"/>
+      <stop offset="1" stop-color="#760412"/>
+    </linearGradient>
+    <linearGradient id="ruby-lr" x1="49.5" y1="36.5" x2="25" y2="56.7" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#d40e25"/>
+      <stop offset="1" stop-color="#8b0616"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14.4" fill="#0c090a"/>
+  <g clip-path="url(#drop-clip)">
+    <path fill="url(#ruby-base)" d="M32 6.8 C32 6.8 14.5 27.1 14.5 39.2 A17.5 17.5 0 0 0 49.5 39.2 C49.5 27.1 32 6.8 32 6.8 Z"/>
+    <polygon fill="url(#ruby-ul)" points="32,6.8 30.2,22 14.5,35.6 12,35.6 12,6.8"/>
+    <polygon fill="url(#ruby-ur)" points="32,6.8 52,6.8 52,36.6 49.5,36.6 30.2,22"/>
+    <polygon fill="#ff2e43" points="30.2,22 49.5,36.6 41.8,35.4 25.6,26.2"/>
+    <polygon fill="#d40d24" points="14.5,35.6 30.2,22 25.6,26.2 25.6,44.6 19.8,52.8"/>
+    <polygon fill="url(#ruby-ll)" points="12,35.6 14.5,35.6 25.6,44.6 19.8,52.8 12,57"/>
+    <polygon fill="url(#ruby-bevel)" points="25.6,44.6 41.8,35.4 49.5,36.6 19.8,52.8"/>
+    <polygon fill="url(#ruby-lr)" points="19.8,52.8 49.5,36.6 40.6,55.4 32,57.5 19.8,57.5"/>
+    <polygon fill="#7a0413" points="49.5,36.6 52,36.6 52,57.5 40.6,55.4"/>
+  </g>
+  <polygon fill="#0c090a" points="25.6,26.2 41.8,35.4 25.6,44.6"/>
+</svg>

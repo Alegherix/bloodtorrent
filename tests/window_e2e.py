@@ -66,9 +66,79 @@ def copy_proof(source):
     return target
 
 
+def decode_desktop_string(raw):
+    out = []
+    i = 0
+    while i < len(raw):
+        if raw[i] == "\\" and i + 1 < len(raw):
+            nxt = raw[i + 1]
+            if nxt == "\\":
+                out.append("\\")
+            elif nxt == "s":
+                out.append(" ")
+            elif nxt == "n":
+                out.append("\n")
+            elif nxt == "t":
+                out.append("\t")
+            elif nxt == "r":
+                out.append("\r")
+            else:
+                out.append("\\" + nxt)
+            i += 2
+        else:
+            out.append(raw[i])
+            i += 1
+    return "".join(out)
+
+
+def decode_desktop_exec_first_arg(exec_value):
+    val = decode_desktop_string(exec_value)
+    if not val.startswith('"'):
+        raise RuntimeError("Exec is not quoted: %r" % exec_value)
+    out = []
+    i = 1
+    while i < len(val):
+        ch = val[i]
+        if ch == "\\":
+            if i + 1 >= len(val):
+                raise RuntimeError("unterminated escape in Exec: %r" % exec_value)
+            out.append(val[i + 1])
+            i += 2
+        elif ch == '"':
+            rest = val[i + 1:]
+            return "".join(out).replace("%%", "%"), rest
+        else:
+            out.append(ch)
+            i += 1
+    raise RuntimeError("unterminated quote in Exec: %r" % exec_value)
+
+
+def read_png_size(path):
+    data = path.read_bytes()
+    if len(data) < 24 or data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR":
+        raise RuntimeError("invalid PNG file: %s" % path)
+    return struct.unpack(">II", data[16:24])
+
+
+def write_exec(path, content):
+    path.write_text(content)
+    path.chmod(0o755)
+
+
 def run_installer_checks(checks):
     tmp = Path(tempfile.mkdtemp(prefix="bt-install-check-"))
     try:
+        xdg_cfg = tmp / "xdg-config"
+        xdg_data = tmp / "xdg-data"
+        xdg_cfg.mkdir(parents=True)
+        xdg_data.mkdir(parents=True)
+        sentinel_mime = "[Default Applications]\nx-scheme-handler/magnet=keep.desktop\n"
+        cfg_mime = xdg_cfg / "mimeapps.list"
+        cfg_mime.write_text(sentinel_mime)
+        install_env = os.environ.copy()
+        install_env["XDG_CONFIG_HOME"] = str(xdg_cfg)
+        install_env["XDG_DATA_HOME"] = str(xdg_data)
+
         prefixes = [
             "plain",
             "with spaces",
@@ -79,30 +149,53 @@ def run_installer_checks(checks):
             "has\\slash",
             "-dashprefix",
         ]
+        icon_sizes = (16, 24, 32, 48, 64, 128, 256, 512)
         for name in prefixes:
+            prefix = tmp / name
+            apps_dir = prefix / "share/applications"
+            apps_dir.mkdir(parents=True, exist_ok=True)
+            prefix_mime = apps_dir / "mimeapps.list"
+            prefix_mime.write_text(sentinel_mime)
             if name.startswith("-"):
                 res = run(
                     ["sh", str(REPO / "linux/install.sh"), name],
                     cwd=str(tmp),
+                    env=install_env,
                     capture_output=True,
                     text=True,
                 )
             else:
                 res = run(
-                    ["sh", str(REPO / "linux/install.sh"), str(tmp / name)],
+                    ["sh", str(REPO / "linux/install.sh"), str(prefix)],
                     cwd=str(REPO),
+                    env=install_env,
                     capture_output=True,
                     text=True,
                 )
-            prefix = tmp / name
             if res.returncode != 0:
                 raise RuntimeError("install.sh failed for %r: %s%s" % (name, res.stdout, res.stderr))
+            if cfg_mime.read_text() != sentinel_mime or prefix_mime.read_text() != sentinel_mime:
+                raise RuntimeError("install.sh modified mimeapps.list for %r" % name)
             desk = prefix / "share/applications/bloodtorrent.desktop"
             if not desk.is_file():
                 raise RuntimeError("desktop file missing for %r at %s" % (name, desk))
             desk_text = desk.read_text()
             if "StartupNotify=false" not in desk_text:
                 raise RuntimeError("StartupNotify=false missing in %s" % desk)
+            exec_lines = [ln[5:] for ln in desk_text.splitlines() if ln.startswith("Exec=")]
+            icon_lines = [ln[5:] for ln in desk_text.splitlines() if ln.startswith("Icon=")]
+            if len(exec_lines) != 1 or len(icon_lines) != 1:
+                raise RuntimeError("expected single Exec= and Icon= in %s" % desk)
+            exec_bin, exec_rest = decode_desktop_exec_first_arg(exec_lines[0])
+            expected_app = str(prefix / "opt/bloodtorrent/bloodtorrent-app")
+            if exec_bin != expected_app or exec_rest != " %U":
+                raise RuntimeError(
+                    "unexpected Exec for %r: got (%r, %r), expected (%r, ' %%U')"
+                    % (name, exec_bin, exec_rest, expected_app)
+                )
+            expected_icon = str(prefix / "share/icons/hicolor/scalable/apps/bloodtorrent.svg")
+            if decode_desktop_string(icon_lines[0]) != expected_icon:
+                raise RuntimeError("unexpected Icon for %r: %r" % (name, icon_lines[0]))
             val = run(["desktop-file-validate", str(desk)], capture_output=True, text=True)
             if val.returncode != 0:
                 raise RuntimeError(
@@ -111,8 +204,22 @@ def run_installer_checks(checks):
                 )
             if not (prefix / "bin/bloodtorrent-gui").is_symlink():
                 raise RuntimeError("missing gui symlink for %r" % name)
+            if not (prefix / "bin/bloodtorrent-app").is_symlink():
+                raise RuntimeError("missing app symlink for %r" % name)
+            if not os.access(prefix / "opt/bloodtorrent/bloodtorrent-app", os.X_OK):
+                raise RuntimeError("bloodtorrent-app not executable for %r" % name)
             if not (prefix / "opt/bloodtorrent/libwgpu_native.so").is_file():
                 raise RuntimeError("missing libwgpu_native.so for %r" % name)
+            svg_path = prefix / "share/icons/hicolor/scalable/apps/bloodtorrent.svg"
+            svg_text = svg_path.read_text()
+            if 'viewBox="0 0 64 64"' not in svg_text or "#0c090a" not in svg_text:
+                raise RuntimeError("unexpected svg content for %r" % name)
+            for size in icon_sizes:
+                png_path = prefix / ("share/icons/hicolor/%dx%d/apps/bloodtorrent.png" % (size, size))
+                if not png_path.is_file() or png_path.is_symlink():
+                    raise RuntimeError("missing png icon %dx%d for %r" % (size, size, name))
+                if read_png_size(png_path) != (size, size):
+                    raise RuntimeError("wrong png dimensions for %s" % png_path)
 
         dangling = tmp / "dangling"
         (dangling / "opt").mkdir(parents=True)
@@ -122,9 +229,15 @@ def run_installer_checks(checks):
         icon_victim = tmp / "icon-victim.txt"
         icon_victim.write_text("keep")
         (icon_dir / "bloodtorrent.svg").symlink_to(icon_victim)
+        png_dir = dangling / "share/icons/hicolor/256x256/apps"
+        png_dir.mkdir(parents=True)
+        png_victim = tmp / "png-victim.txt"
+        png_victim.write_text("keep-png")
+        (png_dir / "bloodtorrent.png").symlink_to(png_victim)
         res = run(
             ["sh", str(REPO / "linux/install.sh"), str(dangling)],
             cwd=str(REPO),
+            env=install_env,
             capture_output=True,
             text=True,
         )
@@ -133,10 +246,334 @@ def run_installer_checks(checks):
         if not (dangling / "opt/bloodtorrent").is_dir() or (dangling / "opt/bloodtorrent").is_symlink():
             raise RuntimeError("dangling symlink target was not replaced with directory")
         if (icon_dir / "bloodtorrent.svg").is_symlink() or icon_victim.read_text() != "keep":
-            raise RuntimeError("icon install did not replace symlink atomically")
-        checks.append("install.sh special prefixes, dangling symlink, atomic icon, desktop-file-validate")
+            raise RuntimeError("icon install did not replace svg symlink atomically")
+        if (png_dir / "bloodtorrent.png").is_symlink() or png_victim.read_text() != "keep-png":
+            raise RuntimeError("icon install did not replace png symlink atomically")
+        checks.append(
+            "install.sh special prefixes, bloodtorrent-app Exec, SVG+PNG icons, untouched mimeapps, atomic symlinks, desktop-file-validate"
+        )
+
+        run_launcher_checks(tmp, tmp / "plain", checks)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def run_launcher_checks(tmp, installed_prefix, checks):
+    fakebin = tmp / "fakebin"
+    fakebin.mkdir()
+    write_exec(
+        fakebin / "hyprctl",
+        """#!/usr/bin/env bash
+set -eu
+if [[ "${1:-}" == "clients" && "${2:-}" == "-j" ]]; then
+    printf '%s\\n' "${FAKE_HYPR_CLIENTS:-[]}"
+    exit 0
+fi
+if [[ "${1:-}" == "dispatch" ]]; then
+    printf '%s\\n' "$*" >> "${FAKE_HYPR_LOG}"
+    if [[ "${FAKE_HYPR_FAIL_LUA:-0}" == "1" && "${2:-}" == hl.dsp.focus* ]]; then
+        printf 'Invalid dispatcher\\n'
+        exit 0
+    fi
+    printf 'ok\\n'
+    exit 0
+fi
+exit 1
+""",
+    )
+    write_exec(
+        fakebin / "notify-send",
+        """#!/usr/bin/env bash
+set -eu
+python3 -c 'import json, os, sys; open(os.environ["FAKE_NOTIFY_LOG"], "a").write(json.dumps(sys.argv[1:]) + "\\n")' "$@"
+""",
+    )
+
+    sandbox = tmp / "launcher-sandbox"
+    (sandbox / "opt/bloodtorrent").mkdir(parents=True)
+    (sandbox / "bin").mkdir(parents=True)
+    (sandbox / "share/icons/hicolor/scalable/apps").mkdir(parents=True)
+    shutil.copy2(
+        installed_prefix / "opt/bloodtorrent/bloodtorrent-app",
+        sandbox / "opt/bloodtorrent/bloodtorrent-app",
+    )
+    shutil.copy2(
+        installed_prefix / "share/icons/hicolor/scalable/apps/bloodtorrent.svg",
+        sandbox / "share/icons/hicolor/scalable/apps/bloodtorrent.svg",
+    )
+    (sandbox / "bin/bloodtorrent-app").symlink_to("../opt/bloodtorrent/bloodtorrent-app")
+    write_exec(
+        sandbox / "opt/bloodtorrent/bloodtorrent-gui",
+        """#!/usr/bin/env bash
+set -eu
+python3 -c 'import json, os, sys; open(os.environ["FAKE_GUI_LOG"], "a").write(json.dumps({"exe": sys.argv[1], "args": sys.argv[2:], "cwd": os.getcwd(), "path": os.environ.get("PATH", "")}) + "\\n")' "$0" "$@"
+if [[ -n "${FAKE_GUI_OUT:-}" ]]; then
+    printf '%b' "$FAKE_GUI_OUT" >&2
+fi
+exit "${FAKE_GUI_EXIT:-0}"
+""",
+    )
+
+    home = tmp / "launcher-home"
+    rt = tmp / "launcher-rt"
+    home.mkdir(mode=0o700)
+    rt.mkdir(mode=0o700)
+
+    gui_log = tmp / "gui-min.log"
+    res = run(
+        [str(sandbox / "bin/bloodtorrent-app")],
+        cwd="/",
+        env={
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(home),
+            "XDG_RUNTIME_DIR": str(rt),
+            "DISPLAY": ":99",
+            "DBUS_SESSION_BUS_ADDRESS": "disabled:",
+            "FAKE_GUI_LOG": str(gui_log),
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    if res.returncode != 0 or not gui_log.is_file():
+        raise RuntimeError("minimal env launcher failed: rc=%d %s%s" % (res.returncode, res.stdout, res.stderr))
+    min_rec = json.loads(gui_log.read_text().splitlines()[0])
+    if min_rec["exe"] != str(sandbox / "opt/bloodtorrent/bloodtorrent-gui") or min_rec["cwd"] != "/":
+        raise RuntimeError("unexpected minimal env invocation: %r" % min_rec)
+    if list(rt.glob("bloodtorrent-app.*")):
+        raise RuntimeError("temp log file leaked after minimal env run")
+
+    wl_sock_path = rt / "wayland-test"
+    wl_srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        wl_srv.bind(str(wl_sock_path))
+        wl_srv.listen(1)
+        gui_wl_log = tmp / "gui-wl.log"
+        res_wl = run(
+            [str(sandbox / "opt/bloodtorrent/bloodtorrent-app")],
+            cwd="/",
+            env={
+                "PATH": "/usr/bin:/bin",
+                "HOME": str(home),
+                "XDG_RUNTIME_DIR": str(rt),
+                "WAYLAND_DISPLAY": "wayland-test",
+                "DBUS_SESSION_BUS_ADDRESS": "disabled:",
+                "FAKE_GUI_LOG": str(gui_wl_log),
+            },
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if res_wl.returncode != 0 or not gui_wl_log.is_file():
+            raise RuntimeError("wayland socket launcher failed: rc=%d %s" % (res_wl.returncode, res_wl.stderr))
+    finally:
+        wl_srv.close()
+        wl_sock_path.unlink(missing_ok=True)
+    checks.append("bloodtorrent-app works under minimal PATH=/usr/bin:/bin and cwd=/")
+
+    hypr_log = tmp / "hypr.log"
+    notify_log = tmp / "notify-hypr.log"
+    gui_hypr_log = tmp / "gui-hypr.log"
+    res_focus = run(
+        [str(sandbox / "opt/bloodtorrent/bloodtorrent-app")],
+        cwd="/",
+        env={
+            "PATH": "%s:/usr/bin:/bin" % fakebin,
+            "HOME": str(home),
+            "XDG_RUNTIME_DIR": str(rt),
+            "HYPRLAND_INSTANCE_SIGNATURE": "test-instance",
+            "DBUS_SESSION_BUS_ADDRESS": "disabled:",
+            "FAKE_HYPR_CLIENTS": json.dumps([{"class": "bloodtorrent", "address": "0xdeadbeef"}]),
+            "FAKE_HYPR_LOG": str(hypr_log),
+            "FAKE_NOTIFY_LOG": str(notify_log),
+            "FAKE_GUI_LOG": str(gui_hypr_log),
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    if res_focus.returncode != 0:
+        raise RuntimeError("focus_existing failed: rc=%d %s" % (res_focus.returncode, res_focus.stderr))
+    if gui_hypr_log.exists():
+        raise RuntimeError("second start launched GUI instead of focusing existing window")
+    if notify_log.exists():
+        raise RuntimeError("unexpected notify-send on focus_existing")
+    hypr_lines = hypr_log.read_text().splitlines()
+    if not any("address:0xdeadbeef" in ln for ln in hypr_lines):
+        raise RuntimeError("hyprctl dispatch did not focus address:0xdeadbeef: %r" % hypr_lines)
+
+    hypr_fb_log = tmp / "hypr-fb.log"
+    res_fb = run(
+        [str(sandbox / "opt/bloodtorrent/bloodtorrent-app")],
+        cwd="/",
+        env={
+            "PATH": "%s:/usr/bin:/bin" % fakebin,
+            "HOME": str(home),
+            "XDG_RUNTIME_DIR": str(rt),
+            "HYPRLAND_INSTANCE_SIGNATURE": "test-instance",
+            "DBUS_SESSION_BUS_ADDRESS": "disabled:",
+            "FAKE_HYPR_CLIENTS": json.dumps([{"class": "", "initialClass": "bloodtorrent", "address": "0xfeedface"}]),
+            "FAKE_HYPR_FAIL_LUA": "1",
+            "FAKE_HYPR_LOG": str(hypr_fb_log),
+            "FAKE_NOTIFY_LOG": str(notify_log),
+            "FAKE_GUI_LOG": str(gui_hypr_log),
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    if res_fb.returncode != 0 or gui_hypr_log.exists():
+        raise RuntimeError("focus_existing fallback failed: rc=%d %s" % (res_fb.returncode, res_fb.stderr))
+    fb_lines = hypr_fb_log.read_text().splitlines()
+    if not any("focuswindow address:0xfeedface" in ln for ln in fb_lines):
+        raise RuntimeError("focus_existing did not fall back to focuswindow: %r" % fb_lines)
+
+    hypr_arg_log = tmp / "hypr-arg.log"
+    gui_arg_log = tmp / "gui-arg.log"
+    magnet = "magnet:?xt=urn:btih:" + ("b" * 40)
+    res_arg = run(
+        [str(sandbox / "opt/bloodtorrent/bloodtorrent-app"), magnet],
+        cwd="/",
+        env={
+            "PATH": "%s:/usr/bin:/bin" % fakebin,
+            "HOME": str(home),
+            "XDG_RUNTIME_DIR": str(rt),
+            "HYPRLAND_INSTANCE_SIGNATURE": "test-instance",
+            "DBUS_SESSION_BUS_ADDRESS": "disabled:",
+            "FAKE_HYPR_CLIENTS": json.dumps([{"class": "bloodtorrent", "address": "0xdeadbeef"}]),
+            "FAKE_HYPR_LOG": str(hypr_arg_log),
+            "FAKE_NOTIFY_LOG": str(notify_log),
+            "FAKE_GUI_LOG": str(gui_arg_log),
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    if res_arg.returncode != 0 or not gui_arg_log.is_file():
+        raise RuntimeError("launcher with arg did not forward to gui: rc=%d %s" % (res_arg.returncode, res_arg.stderr))
+    arg_rec = json.loads(gui_arg_log.read_text().splitlines()[0])
+    if arg_rec["args"] != [magnet]:
+        raise RuntimeError("launcher did not pass magnet verbatim: %r" % arg_rec)
+    if not any("address:0xdeadbeef" in ln for ln in hypr_arg_log.read_text().splitlines()):
+        raise RuntimeError("launcher with arg did not focus window after forwarding")
+    checks.append("bloodtorrent-app focuses existing Hyprland window (including fallback and magnet forward)")
+
+    notify_nodisp = tmp / "notify-nodisp.log"
+    res_nodisp = run(
+        [str(installed_prefix / "opt/bloodtorrent/bloodtorrent-app")],
+        cwd="/",
+        env={
+            "PATH": "%s:/usr/bin:/bin" % fakebin,
+            "HOME": str(home),
+            "XDG_RUNTIME_DIR": str(rt),
+            "DBUS_SESSION_BUS_ADDRESS": "disabled:",
+            "FAKE_NOTIFY_LOG": str(notify_nodisp),
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    if res_nodisp.returncode != 1 or not res_nodisp.stderr.strip():
+        raise RuntimeError("expected rc=1 and stderr without display, got %d %r" % (res_nodisp.returncode, res_nodisp.stderr))
+    nodisp_args = json.loads(notify_nodisp.read_text().splitlines()[0])
+    expected_plain_icon = str(installed_prefix / "share/icons/hicolor/scalable/apps/bloodtorrent.svg")
+    if nodisp_args[:6] != ["-a", "BloodTorrent", "-i", expected_plain_icon, "--", "BloodTorrent could not start"]:
+        raise RuntimeError("unexpected no-display notify-send args: %r" % nodisp_args)
+
+    notify_stale = tmp / "notify-stale.log"
+    res_stale = run(
+        [str(installed_prefix / "opt/bloodtorrent/bloodtorrent-app")],
+        cwd="/",
+        env={
+            "PATH": "%s:/usr/bin:/bin" % fakebin,
+            "HOME": str(home),
+            "XDG_RUNTIME_DIR": str(rt),
+            "WAYLAND_DISPLAY": "wayland-missing",
+            "DBUS_SESSION_BUS_ADDRESS": "disabled:",
+            "FAKE_NOTIFY_LOG": str(notify_stale),
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    if res_stale.returncode != 1 or "BloodTorrent could not start" not in notify_stale.read_text():
+        raise RuntimeError("stale WAYLAND_DISPLAY did not trigger failed-start notice")
+
+    notify_fail = tmp / "notify-fail.log"
+    gui_fail_log = tmp / "gui-fail.log"
+    res_fail = run(
+        [str(sandbox / "opt/bloodtorrent/bloodtorrent-app")],
+        cwd="/",
+        env={
+            "PATH": "%s:/usr/bin:/bin" % fakebin,
+            "HOME": str(home),
+            "XDG_RUNTIME_DIR": str(rt),
+            "DISPLAY": ":99",
+            "DBUS_SESSION_BUS_ADDRESS": "disabled:",
+            "FAKE_NOTIFY_LOG": str(notify_fail),
+            "FAKE_GUI_LOG": str(gui_fail_log),
+            "FAKE_GUI_EXIT": "2",
+            "FAKE_GUI_OUT": "line1\n\nline2\nline3\n   \nline4\nline5\n",
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    if res_fail.returncode != 2:
+        raise RuntimeError("expected rc=2 on gui failure, got %d" % res_fail.returncode)
+    fail_args = json.loads(notify_fail.read_text().splitlines()[0])
+    if fail_args[-2:] != ["BloodTorrent could not start", "line3\nline4\nline5"]:
+        raise RuntimeError("unexpected non-zero exit notice: %r" % fail_args)
+    if "line3\nline4\nline5" not in res_fail.stderr or "line1" in res_fail.stderr:
+        raise RuntimeError("unexpected stderr on gui failure: %r" % res_fail.stderr)
+    if list(rt.glob("bloodtorrent-app.*")):
+        raise RuntimeError("temp log file leaked after gui failure")
+
+    notify_empty = tmp / "notify-empty.log"
+    res_empty = run(
+        [str(sandbox / "opt/bloodtorrent/bloodtorrent-app")],
+        cwd="/",
+        env={
+            "PATH": "%s:/usr/bin:/bin" % fakebin,
+            "HOME": str(home),
+            "XDG_RUNTIME_DIR": str(rt),
+            "DISPLAY": ":99",
+            "DBUS_SESSION_BUS_ADDRESS": "disabled:",
+            "FAKE_NOTIFY_LOG": str(notify_empty),
+            "FAKE_GUI_LOG": str(gui_fail_log),
+            "FAKE_GUI_EXIT": "2",
+            "FAKE_GUI_OUT": "",
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    if res_empty.returncode != 2:
+        raise RuntimeError("expected rc=2 on empty gui failure, got %d" % res_empty.returncode)
+    empty_args = json.loads(notify_empty.read_text().splitlines()[0])
+    if empty_args[-2:] != ["BloodTorrent could not start", "Exited with code 2"]:
+        raise RuntimeError("unexpected empty failure notice: %r" % empty_args)
+
+    (sandbox / "opt/bloodtorrent/bloodtorrent-gui").unlink()
+    notify_missing = tmp / "notify-missing.log"
+    res_missing = run(
+        [str(sandbox / "opt/bloodtorrent/bloodtorrent-app")],
+        cwd="/",
+        env={
+            "PATH": "%s:/usr/bin:/bin" % fakebin,
+            "HOME": str(home),
+            "XDG_RUNTIME_DIR": str(rt),
+            "DISPLAY": ":99",
+            "DBUS_SESSION_BUS_ADDRESS": "disabled:",
+            "FAKE_NOTIFY_LOG": str(notify_missing),
+        },
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    if res_missing.returncode != 1 or "BloodTorrent could not start" not in notify_missing.read_text():
+        raise RuntimeError("missing binary did not trigger failed-start notice")
+    checks.append("bloodtorrent-app notifies on no-display, missing binary, and non-zero exit without leaking temp logs")
 
 
 def run_runtime_guard_checks(checks):

@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+set -u
+
+export PATH="${PATH:+$PATH:}/usr/local/bin:/usr/bin:/bin"
+
+self=$(readlink -f -- "$0")
+dir=$(dirname -- "$self")
+bin="$dir/bloodtorrent-gui"
+prefix=$(dirname -- "$(dirname -- "$dir")")
+icon="$prefix/share/icons/hicolor/scalable/apps/bloodtorrent.svg"
+if [[ ! -f "$icon" ]]; then
+    if [[ -f "$dir/bloodtorrent.svg" ]]; then
+        icon="$dir/bloodtorrent.svg"
+    else
+        icon="bloodtorrent"
+    fi
+fi
+
+notify() {
+    local title=$1
+    local body=$2
+    if command -v notify-send >/dev/null 2>&1; then
+        notify-send -a BloodTorrent -i "$icon" -- "$title" "$body" >/dev/null 2>&1 || true
+    fi
+}
+
+hypr_dispatch() {
+    local out
+    if out=$(hyprctl dispatch "$@" 2>/dev/null); then
+        case "$out" in
+            *"Invalid dispatcher"*|*"unknown"*|*"Unknown"*|*"error"*|*"Error"*)
+                return 1
+                ;;
+        esac
+        return 0
+    fi
+    return 1
+}
+
+focus_existing() {
+    [[ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]] || return 1
+    command -v hyprctl >/dev/null 2>&1 || return 1
+    command -v jq >/dev/null 2>&1 || return 1
+    local addr
+    addr=$(hyprctl clients -j 2>/dev/null | jq -r 'first(.[] | select(.class == "bloodtorrent" or .initialClass == "bloodtorrent") | .address | select(type == "string" and length > 0)) // empty' 2>/dev/null) || return 1
+    [[ -n "$addr" ]] || return 1
+    hypr_dispatch "hl.dsp.focus({ window = \"address:$addr\" })" \
+        || hypr_dispatch focuswindow "address:$addr"
+}
+
+has_display() {
+    if [[ -n "${WAYLAND_DISPLAY:-}" ]]; then
+        if [[ "$WAYLAND_DISPLAY" == /* ]]; then
+            [[ -S "$WAYLAND_DISPLAY" ]] && return 0
+        elif [[ -n "${XDG_RUNTIME_DIR:-}" && -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]]; then
+            return 0
+        fi
+    fi
+    [[ -n "${DISPLAY:-}" ]]
+}
+
+make_log() {
+    local d
+    for d in "${XDG_RUNTIME_DIR:-}" "${TMPDIR:-}" /tmp; do
+        if [[ -n "$d" && -d "$d" && -w "$d" ]]; then
+            if (umask 077 && mktemp "$d/bloodtorrent-app.XXXXXX") 2>/dev/null; then
+                return 0
+            fi
+        fi
+    done
+    return 1
+}
+
+if [[ ! -x "$bin" ]]; then
+    msg="Missing executable: $bin"
+    printf 'bloodtorrent-app: %s\n' "$msg" >&2
+    notify "BloodTorrent could not start" "$msg"
+    exit 1
+fi
+
+if [[ $# -eq 0 ]] && focus_existing; then
+    exit 0
+fi
+
+if [[ $# -eq 0 ]] && ! has_display; then
+    msg="No graphical display is available."
+    printf 'bloodtorrent-app: %s\n' "$msg" >&2
+    notify "BloodTorrent could not start" "$msg"
+    exit 1
+fi
+
+log=$(make_log) || {
+    msg="Could not create temporary log file."
+    printf 'bloodtorrent-app: %s\n' "$msg" >&2
+    notify "BloodTorrent could not start" "$msg"
+    exit 1
+}
+trap 'rm -f -- "$log"' EXIT
+
+start=$SECONDS
+rc=0
+"$bin" "$@" >"$log" 2>&1 || rc=$?
+
+if [[ $rc -eq 0 ]]; then
+    if [[ $# -gt 0 ]]; then
+        focus_existing || true
+    fi
+    exit 0
+fi
+
+elapsed=$((SECONDS - start))
+detail=$(awk 'NF { a[n % 3] = $0; n++ } END { s = n > 3 ? n - 3 : 0; for (i = s; i < n; i++) print a[i % 3] }' "$log")
+if [[ -z "$detail" ]]; then
+    detail="Exited with code $rc"
+fi
+if (( elapsed < 5 )); then
+    title="BloodTorrent could not start"
+else
+    title="BloodTorrent stopped"
+fi
+printf '%s\n' "$detail" >&2
+notify "$title" "$detail"
+exit "$rc"
