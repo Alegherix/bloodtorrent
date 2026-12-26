@@ -220,14 +220,15 @@ h3{font-size:20px;line-height:1.35;font-weight:550;letter-spacing:-.45px;margin:
 .setup-panel p{margin:15px auto 0;color:var(--dim);font-size:14px;text-wrap:balance}
 .setup-panel .snippet{background:#101013}
 .faq{padding:72px 0 84px}
+.split>*,.faq-list,.faq-list details{min-width:0}
 .faq-list details{margin-top:0;padding:18px 0;border-top:1px solid var(--line)}
 .faq-list details:first-child{border-top:0;padding-top:0}
 .faq-list summary{width:100%;font-size:17px;font-weight:540;letter-spacing:-.25px;color:#eeeef4;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:16px}
 .faq-list summary::-webkit-details-marker{display:none}
 .faq-list summary:after{content:"+";font:500 18px/1 var(--mono);color:var(--faint)}
 .faq-list details[open] summary:after{content:"-";color:var(--accent)}
-.faq-list p{margin-top:10px;font-size:15px;line-height:1.62;color:#aaaab2;max-width:62ch}
-.faq-list code{font-size:.9em;color:#d6d6df}
+.faq-list p{margin-top:10px;font-size:15px;line-height:1.62;color:#aaaab2;max-width:62ch;overflow-wrap:anywhere}
+.faq-list code{font-size:.9em;color:#d6d6df;overflow-wrap:anywhere}
 footer.wrap{padding:32px 0 48px;border-top:1px solid var(--line);gap:18px;color:var(--faint);font-size:13px}
 footer .brand{font-size:22px;color:#ddd}
 footer .brand svg{width:25px;height:25px}
@@ -253,7 +254,7 @@ nav{gap:14px;font-size:13px}
 nav a:nth-child(1),nav a:nth-child(2),nav a:nth-child(3){display:none}
 .start{padding:8px 12px;gap:6px;white-space:nowrap}
 .hero{padding:43px 0 70px}
-h1{font-size:clamp(36px,10.9vw,60px);line-height:1.04;letter-spacing:-.035em}
+h1{font-size:clamp(31px,8.5vw,52px);line-height:1.06;letter-spacing:-.035em}
 h1 span:first-child{display:block}
 .subhead{margin:17px auto 0;max-width:390px;padding-inline:18px;font-size:17px;line-height:1.48;letter-spacing:-.29px}
 .segment{gap:2px;border-radius:10px;padding:4px}
