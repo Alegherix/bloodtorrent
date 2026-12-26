@@ -4,21 +4,68 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta name="description" content="Stream BitTorrent video on your Mac or cast it straight to your TV. 1.6 MB native Blood engine, 8.9x faster than Transmission, zero open ports at idle.">
+<meta name="theme-color" content="#08080a">
+<meta name="description" content="Native BitTorrent client, instant video &amp; audio streamer, and CastV2 TV player built in Blood. 1.7 MB engine, 8.9x faster than Transmission, 0 idle ports.">
+<meta name="robots" content="index,follow,max-image-preview:large">
 <link rel="canonical" href="https://bloodtorrent.com/">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="BloodTorrent">
+<meta property="og:locale" content="en_US">
 <meta property="og:url" content="https://bloodtorrent.com/">
-<meta property="og:title" content="BloodTorrent · Drop a magnet. Watch instantly.">
-<meta property="og:description" content="Native BitTorrent video streamer and Chromecast player built in Blood. 1.6 MB engine, 4.9 MB Metal GPU Mac app, 8.9x faster than Transmission, zero open ports at idle.">
-<meta property="og:image" content="https://bloodtorrent.com/og.png">
+<meta property="og:title" content="BloodTorrent - Drop a magnet. Stream or download.">
+<meta property="og:description" content="Native macOS BitTorrent client, Metal GPU app, CastV2 TV streamer, TUI &amp; single-tool MCP server in Blood. 1,057 MiB/s, 1.7 MB engine, 0 idle ports.">
+<meta property="og:image" content="https://bloodtorrent.com/og.png?v=2">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:alt" content="BloodTorrent native macOS BitTorrent client showing video, FLAC audio, EPUB book, and ISO downloads alongside 1,057 MiB/s M5 Max benchmarks">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@illyism">
 <meta name="twitter:creator" content="@illyism">
-<meta name="twitter:title" content="BloodTorrent · Drop a magnet. Watch instantly.">
-<meta name="twitter:description" content="1.6 MB native Blood BitTorrent streamer + Chromecast player. 8.9x faster than Transmission, 1% stream CPU, zero open ports at idle.">
-<meta name="twitter:image" content="https://bloodtorrent.com/og.png">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="twitter:title" content="BloodTorrent - Drop a magnet. Stream or download.">
+<meta name="twitter:description" content="1.7 MB native Blood BitTorrent client, Metal GPU Mac app &amp; CastV2 TV streamer. 8.9x faster than Transmission, 1% stream CPU, 0 idle ports.">
+<meta name="twitter:image" content="https://bloodtorrent.com/og.png?v=2">
+<meta name="twitter:image:alt" content="BloodTorrent native macOS BitTorrent client and 1,057 MiB/s M5 Max benchmark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3Cmask id='m'%3E%3Crect width='32' height='32' fill='%23fff'/%3E%3Cpolygon points='12.5,12.5 22.8,18.4 12.5,24.3' fill='%23000'/%3E%3C/mask%3E%3C/defs%3E%3Cg mask='url(%23m)'%3E%3Cpath fill='%23ff384c' d='M16 2 C16 2 6 13.5 6 20.2 A10 10 0 0 0 26 20.2 C26 13.5 16 2 16 2 Z'/%3E%3Cpath fill='%23e5192e' d='M16 2 C16 2 6 13.5 6 20.2 A10 10 0 0 0 16 30.2 L15 11 Z'/%3E%3Cpath fill='%23b80d22' d='M16 30.2 A10 10 0 0 0 26 20.2 L15 11 Z' opacity='.45'/%3E%3C/g%3E%3C/svg%3E">
-<title>BloodTorrent · Native BitTorrent streamer for Mac</title>
+<title>BloodTorrent - Fast Native BitTorrent Client for macOS</title>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "BloodTorrent",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "macOS",
+  "softwareVersion": "0.2.0",
+  "description": "Native macOS BitTorrent client, instant video and audio streamer, zero-copy CastV2 TV player, interactive TUI, CLI, and single-tool MCP server written in Blood.",
+  "url": "https://bloodtorrent.com/",
+  "downloadUrl": "https://github.com/Illyism/bloodtorrent/releases/latest",
+  "codeRepository": "https://github.com/Illyism/bloodtorrent",
+  "license": "https://opensource.org/licenses/MIT",
+  "image": "https://bloodtorrent.com/og.png?v=2",
+  "screenshot": "https://bloodtorrent.com/og.png?v=2",
+  "isAccessibleForFree": true,
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  },
+  "author": {
+    "@type": "Person",
+    "name": "Ilias Ism",
+    "url": "https://il.ly"
+  },
+  "featureList": [
+    "Lock-free kqueue BitTorrent reactor reaching 1,057 MiB/s on M5 Max",
+    "Pure-Blood Metal GPU macOS desktop app with zero Electron and zero Swift",
+    "Zero open network ports at idle via 0600 Unix domain socket",
+    "Native CastV2 TLS streaming for Chromecast and Cast-enabled Smart TVs with 10-bit HEVC, lossless FLAC, and WebVTT subtitles",
+    "Automatic content detection for video, audio, books (EPUB/PDF), comics (CBZ/CBR), and archives",
+    "Unified single-tool MCP server over stdio and Unix socket"
+  ]
+}
+</script>
 <style>
 :root{--bg:#08080a;--white:#f5f5f5;--dim:#a6a6ae;--faint:#898992;--line:#1f2024;--accent:#ff4454;--ink:#e5283b;--mono:"SFMono-Regular",Menlo,Consolas,"Liberation Mono",monospace;--sans:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Arial,sans-serif}
 *{box-sizing:border-box}
@@ -172,6 +219,15 @@ h3{font-size:20px;line-height:1.35;font-weight:550;letter-spacing:-.45px;margin:
 .setup-panel{max-width:666px;margin:22px auto 0}
 .setup-panel p{margin:15px auto 0;color:var(--dim);font-size:14px;text-wrap:balance}
 .setup-panel .snippet{background:#101013}
+.faq{padding:72px 0 84px}
+.faq-list details{margin-top:0;padding:18px 0;border-top:1px solid var(--line)}
+.faq-list details:first-child{border-top:0;padding-top:0}
+.faq-list summary{width:100%;font-size:17px;font-weight:540;letter-spacing:-.25px;color:#eeeef4;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:16px}
+.faq-list summary::-webkit-details-marker{display:none}
+.faq-list summary:after{content:"+";font:500 18px/1 var(--mono);color:var(--faint)}
+.faq-list details[open] summary:after{content:"-";color:var(--accent)}
+.faq-list p{margin-top:10px;font-size:15px;line-height:1.62;color:#aaaab2;max-width:62ch}
+.faq-list code{font-size:.9em;color:#d6d6df}
 footer.wrap{padding:32px 0 48px;border-top:1px solid var(--line);gap:18px;color:var(--faint);font-size:13px}
 footer .brand{font-size:22px;color:#ddd}
 footer .brand svg{width:25px;height:25px}
@@ -312,8 +368,8 @@ footer .up svg{width:16px;height:16px}
 </header>
 <main>
   <section class="hero" aria-labelledby="headline">
-    <h1 id="headline"><span>Drop a magnet.</span> Watch instantly<span class="period">.</span></h1>
-    <p class="subhead">Stream BitTorrent video on your Mac or cast it straight to your TV.</p>
+    <h1 id="headline"><span>Drop a magnet.</span> Stream or download<span class="period">.</span></h1>
+    <p class="subhead">Stream movies and lossless audio on your Mac or TV, or download books, comics, and archives at 1,057 MiB/s.</p>
     <div role="tablist" aria-label="Interactive preview" class="segment modes">
       <button role="tab" id="app-tab" aria-controls="native" aria-selected="true"><svg aria-hidden="true" class="icon"><use href="#i-mac"/></svg>Native App</button>
       <button role="tab" id="tui-tab" aria-controls="tui" aria-selected="false"><svg aria-hidden="true" class="icon"><use href="#i-tui"/></svg>TUI</button>
@@ -370,10 +426,10 @@ footer .up svg{width:16px;height:16px}
       </div>
     </div>
     <div class="tags">
-      <a href="#benchmarks" data-show="footprint-tab"><mark>1.6 MB BINARY</mark></a>
+      <a href="#benchmarks" data-show="footprint-tab"><mark>1.7 MB ENGINE</mark></a>
       <a href="#benchmarks" data-show="stream-tab"><mark>1% STREAM CPU</mark></a>
       <a href="#benchmarks" data-show="footprint-tab"><mark>ZERO OPEN PORTS AT IDLE</mark></a>
-      <a href="#architecture"><mark>NATIVE CAST</mark></a>
+      <a href="#architecture"><mark>NATIVE CASTV2</mark></a>
     </div>
   </section>
 
@@ -404,7 +460,7 @@ footer .up svg{width:16px;height:16px}
       </div>
       <div id="footprint" role="tabpanel" aria-labelledby="footprint-tab" hidden>
         <div class="chart"></div>
-        <p class="details">Standalone engine binary size (Homebrew arm64 bottles for Transmission 4.1.5 and aria2 1.37.0). Full /Applications/BloodTorrent.app bundle including the pure-Blood Metal GPU app is 4.7 MB with 0 open network ports at idle.</p>
+        <p class="details">Standalone engine binary size (1.7 MB PGO Blood vs 15.0 MB Rust librqbit, 2.9 MB Transmission 4.1.5, 3.2 MB aria2 1.37.0). Full /Applications/BloodTorrent.app bundle including the pure-Blood Metal GPU app is 5.2 MB with 0 open network ports at idle.</p>
       </div>
     </div>
   </section>
@@ -412,13 +468,38 @@ footer .up svg{width:16px;height:16px}
   <section class="split wrap engine" id="architecture" aria-labelledby="engine-title">
     <div class="intro">
       <h2 id="engine-title">Native to the core<span class="period">.</span></h2>
-      <p>Built from scratch in <mark>BLOOD</mark>. A 2.0 MB Metal GPU desktop app, TUI and CLI share one 1.6 MB engine.</p>
+      <p>Built from scratch in <mark>BLOOD</mark>. A 2.2 MB Metal GPU desktop app, TUI and CLI share one 1.7 MB engine with zero Electron and zero Swift.</p>
     </div>
     <div class="features">
-      <article><svg aria-hidden="true" class="icon"><use href="#i-cast"/></svg><h3>Native Chromecast</h3><p>Apple’s Network.framework handles CastV2 over TLS. Passive mDNSResponder discovery finds your TV without Python or OpenSSL.</p></article>
-      <article><svg aria-hidden="true" class="icon"><use href="#i-file"/></svg><h3>Original video quality</h3><p>Pass through 10-bit HEVC (<code>hvc1</code>) without re-encoding. Play stereo AAC audio and display WebVTT subtitles.</p></article>
-      <article><svg aria-hidden="true" class="icon"><use href="#i-cpu"/></svg><h3>Lock-free transfers</h3><p>A <code>kqueue</code> reactor handles BitTorrent connections without locks and feeds video to the player as pieces arrive.</p></article>
-      <article><svg aria-hidden="true" class="icon"><use href="#i-socket"/></svg><h3>Private local control</h3><p>A Unix socket with <code>0600</code> permissions keeps control local to your account. One unified <code>bloodtorrent</code> MCP tool handles downloads, streaming, library, and Cast actions without an idle web server.</p></article>
+      <article><svg aria-hidden="true" class="icon"><use href="#i-cast"/></svg><h3>Native CastV2 TV streaming</h3><p>Apple Network.framework handles CastV2 over TLS for Chromecast and Cast-enabled Smart TVs. Passive mDNSResponder discovery finds your TV with zero Python or OpenSSL.</p></article>
+      <article><svg aria-hidden="true" class="icon"><use href="#i-file"/></svg><h3>Movies, music, books &amp; files</h3><p>Pass through 10-bit HEVC (<code>hvc1</code>) and lossless FLAC without re-encoding, or auto-detect EPUB, PDF, CBZ/CBR comics, and ISO archives to open cleanly in Books, Preview, or Finder.</p></article>
+      <article><svg aria-hidden="true" class="icon"><use href="#i-cpu"/></svg><h3>Lock-free kqueue reactor</h3><p>A single-threaded <code>kqueue</code> reactor with pooled 1 MiB piece buffers and 4-worker parallel SHA-1 reaches 1,057 MiB/s while keeping live video streaming at 1% CPU.</p></article>
+      <article><svg aria-hidden="true" class="icon"><use href="#i-socket"/></svg><h3>Private Unix socket &amp; 1 MCP tool</h3><p>A Unix socket with <code>0600</code> permissions keeps control local to your account. One unified <code>bloodtorrent</code> MCP tool handles downloads, streaming, library, and Cast actions without an idle web server.</p></article>
+    </div>
+  </section>
+
+  <section class="split wrap faq" id="faq" aria-labelledby="faq-title">
+    <div class="intro">
+      <h2 id="faq-title">Common questions<span class="period">.</span></h2>
+      <p>How BloodTorrent handles ports, non-video torrents, TV casting, and AI agent integration.</p>
+    </div>
+    <div class="faq-list">
+      <details open>
+        <summary>Does BloodTorrent leave network ports open in the background?</summary>
+        <p>No. At idle, BloodTorrent listens only on an owner-only Unix domain socket (<code>~/.local/state/torr/torr.sock</code>, mode <code>0600</code>) with zero open TCP or UDP ports. BitTorrent TCP binds lazily on your first transfer, local loopback streaming opens only for unfinished files, and the tokenized LAN Cast server closes immediately on stop.</p>
+      </details>
+      <details>
+        <summary>Can it download books, PDFs, comics, music, and non-video torrents?</summary>
+        <p>Yes. BloodTorrent automatically classifies every torrent as video, audio, book (<code>EPUB</code>, <code>PDF</code>, <code>MOBI</code>, <code>AZW3</code>), comic (<code>CBZ</code>, <code>CBR</code>, or multi-image collections), or general files (<code>ISO</code>, <code>DMG</code>, <code>ZIP</code>). Movies stream immediately, FLAC/MP3 albums pick Track 01 for playback or casting, books open in Apple Books or Preview, and comics or archives reveal cleanly in Finder.</p>
+      </details>
+      <details>
+        <summary>Which TVs and codecs work with native CastV2 streaming?</summary>
+        <p>Both Chromecast with Google TV and Cast-enabled Smart TVs (including Samsung Crystal UHD Tizen models) work over local TLS on port <code>8009</code>. Compatible MP4s and lossless FLAC/MP3 audio stream via kernel zero-copy <code>sendfile</code>, while MKV, 10-bit HEVC (<code>hvc1</code>), 5.1 surround audio, and downloading torrents stream via instant-start HLS with Apple hardware <code>aac_at</code> and extracted WebVTT subtitles.</p>
+      </details>
+      <details>
+        <summary>How does the single-tool MCP server work with coding agents?</summary>
+        <p>Run <code>bloodtorrent mcp</code> over stdio to expose one compact <code>bloodtorrent</code> tool instead of a dozen redundant schemas. Agents pass an <code>action</code> parameter (<code>add</code>, <code>stream</code>, <code>list</code>, <code>status</code>, <code>open</code>, <code>library</code>, <code>devices</code>, <code>cast</code>, <code>cast_control</code>, <code>diagnose</code>, <code>config</code>) over the local Unix socket with minimal prompt token overhead.</p>
+      </details>
     </div>
   </section>
 
@@ -631,11 +712,11 @@ const benchmarks = {
   },
   footprint: {
     mode:'clients',
-    takeaway:'<mark>1.6 MB binary</mark> with zero dynamic libs and zero open network ports at idle.',
+    takeaway:'<mark>1.7 MB binary</mark> with zero dynamic libs and zero open network ports at idle.',
     cols:['Client','Engine binary ↓','Binary','Idle ports'],
     max:15,
     rows:[
-      ['BloodTorrent','Blood · 4.7 MB .app',1.6,'1.6 MB','0 (Unix)',true],
+      ['BloodTorrent','Blood · 5.2 MB .app',1.7,'1.7 MB','0 (Unix)',true],
       ['Transmission 4.1.5','C++ · 19 MB cellar',2.9,'2.9 MB','RPC + BT',false],
       ['aria2 1.37','C++ · 5.7 MB cellar',3.2,'3.2 MB','On run',false],
       ['librqbit 9.1','Rust binary',15.0,'15.0 MB','HTTP + BT',false]
