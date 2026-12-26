@@ -9,6 +9,7 @@
 namespace torr.metainfo
 
 pub const MAX_TORRENT_FILE: u64 = 32u64 * 1024u64 * 1024u64
+pub const MAX_METADATA_SIZE: u64 = 4u64 * 1024u64 * 1024u64
 pub const MAX_FILES: u64 = 10000u64
 pub const MAX_TOTAL_BYTES: u64 = 16u64 * 1024u64 * 1024u64 * 1024u64 * 1024u64
 pub const MIN_PIECE_LEN: u64 = 16384u64
@@ -386,7 +387,7 @@ pub fn parse_torrent(data: [u8]) -> Metainfo fails { MetaError } {
     let trackers: Vec<str> = []
     if root.dict_get("announce") is .Some(ann) {
         if ann.as_str() is .Some(u) {
-            if !u.is_empty() {
+            if !u.is_empty() && torr.sys.url_text_safe(u) && trackers.len() < 64u64 {
                 trackers.push(move u)
             }
         }
@@ -399,7 +400,7 @@ pub fn parse_torrent(data: [u8]) -> Metainfo fails { MetaError } {
                         .List(urls) => {
                             for j in 0u64..urls.len() {
                                 if urls[j].as_str() is .Some(u) {
-                                    if !u.is_empty() && !trackers.contains(u) {
+                                    if !u.is_empty() && torr.sys.url_text_safe(u) && !trackers.contains(u) && trackers.len() < 64u64 {
                                         trackers.push(move u)
                                     }
                                 }
@@ -527,7 +528,7 @@ pub fn parse_info_dict(move raw_info: Vec<u8>, move trackers: Vec<str>) -> Metai
                         size: fsize,
                         padding: is_pad,
                     })
-                    if total_length > MAX_TOTAL_BYTES - fsize {
+                    if fsize > MAX_TOTAL_BYTES || total_length > MAX_TOTAL_BYTES - fsize {
                         fail MetaError { message: "torrent exceeds 16 TiB" }
                     }
                     total_length += fsize
@@ -595,6 +596,9 @@ pub fn parse_magnet(raw: str) -> Magnet fails { MetaError } {
     if !s.starts_with("magnet:?") {
         fail MetaError { message: "expected magnet:? URI or info hash" }
     }
+    if s.len() > 65536u64 {
+        fail MetaError { message: "magnet URI is too large" }
+    }
     let query = s[8..s.len()].clone()
     let parts = query.split("&")
     let found_hash: Option<torr.sys.InfoHash> = .None
@@ -627,12 +631,12 @@ pub fn parse_magnet(raw: str) -> Magnet fails { MetaError } {
             }
         } else if k == "tr" {
             let dec = torr.sys.percent_decode(v.clone(), false)
-            if !dec.is_empty() && !trackers.contains(dec) {
+            if !dec.is_empty() && torr.sys.url_text_safe(dec) && !trackers.contains(dec) && trackers.len() < 64u64 {
                 trackers.push(move dec)
             }
         } else if k == "x.pe" {
             let dec = torr.sys.percent_decode(v.clone(), false)
-            if !dec.is_empty() && !peers.contains(dec) {
+            if !dec.is_empty() && torr.sys.url_text_safe(dec) && !peers.contains(dec) && peers.len() < 64u64 {
                 peers.push(move dec)
             }
         }

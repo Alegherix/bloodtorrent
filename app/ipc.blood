@@ -1,21 +1,48 @@
-/// BloodTorrent Desktop IPC & macOS Native Bridge (`app/ipc.blood`).
-/// Communicates exclusively over owner-only `~/.local/state/torr/torr.sock` (`0600`),
-/// plus macOS `NSOpenPanel` file picker and clipboard helpers.
 namespace torr_app.ipc
 
-/// Thread-safe POSIX IPC & self-pipe wakeup bridge (safe to call from background worker threads).
+pub const MAX_REMOTE_TORRENT_BYTES: u64 = 16_777_216u64
+pub const MAX_REMOTE_HEADER_BYTES: u64 = 65_536u64
+pub const MAX_REMOTE_REDIRECTS: u64 = 5u64
+pub const MAX_CLIPBOARD_BYTES: u64 = 65_536u64
+pub const MAX_PICKER_BYTES: u64 = 65_536u64
+
 pub shareable extern service IpcBridge {
     fn unix_connect(path_bytes: [u8]) -> i32 = "unix_connect"
+    fn ensure_private_dir(path_bytes: [u8]) -> i32 = "ensure_private_dir"
+    fn gui_instance_lock(path_bytes: [u8]) -> i32 = "gui_instance_lock"
+    fn write_queue_item(tmp_bytes: [u8], final_bytes: [u8], data_bytes: [u8]) -> i32 = "write_queue_item"
+    fn get_cwd(mut out_buf: [u8]) -> u64 = "get_cwd"
+    fn net_if_exists(name_bytes: [u8]) -> i32 = "net_if_exists"
+    fn terminate_pgroup(pid: i32) = "terminate_pgroup"
     fn wake_pipe_open(mut out_fds: [i32]) -> i32 = "wake_pipe_open"
     fn wake_pipe_signal(wfd: i32) = "wake_pipe_signal"
     fn wake_pipe_drain(rfd: i32) = "wake_pipe_drain"
     fn wake_pipe_close(fd: i32) = "wake_pipe_close"
 }
 
-/// Main-thread-only macOS AppKit bridge (NSOpenPanel & NSPasteboard).
 pub extern service MacUiBridge {
     fn pick_media_file(mut out_buf: [u8]) -> u64 = "pick_media_file"
     fn read_clipboard_native(mut out_buf: [u8]) -> u64 = "read_clipboard_native"
+}
+
+pub enum CaptureResult {
+    Ok { code: i32, bytes: std.bytes.Bytes }
+    SpawnFailed
+    Aborted
+}
+
+pub enum NormalizedSource {
+    Value { path: str }
+    InvalidFileUri
+}
+
+priv struct ParsedHttpUrl {
+    scheme: str
+    host: str
+    port: u16
+    authority: str
+    path_and_query: str
+    normalized: str
 }
 
 pub fn open_wake_pipe() -> (i32, i32) needs { IpcBridge } {
@@ -40,6 +67,33 @@ pub fn close_wake_pipe(rfd: i32, wfd: i32) needs { IpcBridge } {
     IpcBridge.wake_pipe_close(wfd)
 }
 
+pub fn close_fd(fd: i32) needs { IpcBridge } {
+    IpcBridge.wake_pipe_close(fd)
+}
+
+pub fn ensure_private_dir(path: str) -> bool needs { IpcBridge } {
+    let raw: [u8] = path
+    IpcBridge.ensure_private_dir(raw) == 0i32
+}
+
+pub fn current_working_dir() -> str needs { IpcBridge } {
+    let buf: Vec<u8> = Vec.with_capacity(4096u64)
+    for _ in 0u64..4096u64 { buf.push(0u8) }
+    let n = IpcBridge.get_cwd(mut buf)
+    if n == 0u64 { return "" }
+    let raw: [u8] = buf
+    slice_to_str(raw[0..n])
+}
+
+pub fn terminate_pgroup(pid: i32) needs { IpcBridge } {
+    IpcBridge.terminate_pgroup(pid)
+}
+
+pub fn net_if_exists(name: str) -> bool needs { IpcBridge } {
+    let raw: [u8] = name
+    IpcBridge.net_if_exists(raw) != 0i32
+}
+
 pub fn ascii_lower(s: str) -> str {
     let raw: [u8] = s
     let out = std.bytes.Bytes.with_capacity(raw.len())
@@ -48,6 +102,37 @@ pub fn ascii_lower(s: str) -> str {
         out.push_byte(if b >= 'A' && b <= 'Z' { b + 32u8 } else { b })
     }
     std.bytes.Bytes.into_str_lossy(move out)
+}
+
+pub fn strip_trailing_newlines(s: str) -> str {
+    let raw: [u8] = s
+    let end = raw.len()
+    while end > 0u64 && (raw[end - 1u64] == '\n' || raw[end - 1u64] == '\r') {
+        end -= 1u64
+    }
+    slice_to_str(raw[0..end])
+}
+
+pub fn is_hex40(s: str) -> bool {
+    let raw: [u8] = s
+    if raw.len() != 40u64 { return false }
+    for i in 0u64..40u64 {
+        let b = raw[i]
+        let ok = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+        if !ok { return false }
+    }
+    true
+}
+
+pub fn is_valid_bind_interface(iface: str) -> bool {
+    let raw: [u8] = iface
+    if raw.is_empty() || raw.len() > 15u64 { return false }
+    if raw[0] == '-' { return false }
+    for i in 0u64..raw.len() {
+        let b = raw[i]
+        if b <= 32u8 || b == 127u8 { return false }
+    }
+    true
 }
 
 pub fn format_f64_1(v: f64) -> str {
@@ -71,9 +156,11 @@ pub fn format_f64_2(v: f64) -> str {
 
 pub fn fmt_size(b: u64) -> str {
     if b >= 1073741824u64 {
-        "${format_f64_1(b.to_f64() / 1073741824.0)} GB"
+        let v = b.to_f64() / 1073741824.0
+        if v >= 100.0 { "${v.to_u64()} GB" } else { "${format_f64_1(v)} GB" }
     } else if b >= 1048576u64 {
-        "${format_f64_1(b.to_f64() / 1048576.0)} MB"
+        let v = b.to_f64() / 1048576.0
+        if v >= 100.0 { "${v.to_u64()} MB" } else { "${format_f64_1(v)} MB" }
     } else if b >= 1024u64 {
         "${b / 1024u64} KB"
     } else {
@@ -83,7 +170,7 @@ pub fn fmt_size(b: u64) -> str {
 
 pub fn fmt_speed(bps: u64) -> str {
     if bps >= 1048576u64 {
-        "${format_f64_1(bps.to_f64() / 1048576.0)} MB/s"
+        "${format_f64_1(bps.to_f64() / 1048576.0)} MiB/s"
     } else if bps >= 1024u64 {
         "${bps / 1024u64} KB/s"
     } else {
@@ -122,7 +209,7 @@ pub fn home_dir() -> str needs { std.sys.Env } {
 
 pub fn default_sock_path() -> str needs { std.sys.Env } {
     let h = home_dir()
-    if h.is_empty() { "/tmp/torr.sock" } else { "$h/.local/state/torr/torr.sock" }
+    if h.is_empty() { "" } else { "$h/.local/state/torr/torr.sock" }
 }
 
 priv fn slice_to_str(s: [u8]) -> str {
@@ -131,9 +218,9 @@ priv fn slice_to_str(s: [u8]) -> str {
     std.bytes.Bytes.into_str_lossy(move b)
 }
 
-priv fn find_header_end(buf: [u8]) -> Option<u64> {
-    if buf.len() < 4u64 { return .None }
-    for i in 0u64..(buf.len() - 3u64) {
+priv fn find_header_end_from(buf: [u8], start: u64) -> Option<u64> {
+    if buf.len() < start + 4u64 { return .None }
+    for i in start..(buf.len() - 3u64) {
         if buf[i] == 13u8 && buf[i + 1u64] == 10u8 && buf[i + 2u64] == 13u8 && buf[i + 3u64] == 10u8 {
             return .Some(i + 4u64)
         }
@@ -161,13 +248,29 @@ priv fn parse_content_length(hdr: str) -> Option<u64> {
     .None
 }
 
+priv fn is_safe_http_path(path: str) -> bool {
+    let raw: [u8] = path
+    if raw.is_empty() || raw[0] != '/' { return false }
+    for i in 0u64..raw.len() {
+        if raw[i] <= 32u8 || raw[i] == 127u8 { return false }
+    }
+    true
+}
+
 pub fn parse_error_msg(body: str, fallback: str) -> str {
     let raw: [u8] = body
     let m = try { std.json.Cursor.new(raw).field("error")?.field("message")?.as_str()? } catch { _ => "" }
     if m.is_empty() { fallback } else { m }
 }
 
-pub fn call(sock_path: str, method: str, path: str, body: Option<str>) -> Option<(u16, str)> needs { std.sys.Net, std.os.Libc, IpcBridge } {
+priv fn call_raw(
+    sock_path: str,
+    method: str,
+    path: str,
+    content_type: Option<str>,
+    body_bytes: Option<[u8]>,
+) -> Option<(u16, str)> needs { std.sys.Net, std.os.Libc, IpcBridge } {
+    if sock_path.is_empty() || !is_safe_http_path(path.clone()) { return .None }
     let pbytes: [u8] = sock_path
     let raw_fd = IpcBridge.unix_connect(pbytes)
     if raw_fd < 0i32 { return .None }
@@ -179,18 +282,26 @@ pub fn call(sock_path: str, method: str, path: str, body: Option<str>) -> Option
     req.push_byte(' ')
     req.push_str(path)
     req.push_str(" HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n")
-    match body {
-        .Some(b) => {
-            let bb: [u8] = b
-            req.push_str("Content-Type: application/json\r\nContent-Length: ")
+    match body_bytes {
+        .Some(bb) => {
+            let ct = content_type ?? "application/json"
+            req.push_str("Content-Type: ")
+            req.push_str(ct)
+            req.push_str("\r\nContent-Length: ")
             req.push_u64(bb.len())
             req.push_str("\r\n\r\n")
-            req.push_str(b)
+            let hdr_raw: [u8] = req
+            let _ = try { std.sys.Net.send(fd, hdr_raw)?; true } catch { _ => return .None }
+            if !bb.is_empty() {
+                let _ = try { std.sys.Net.send(fd, bb)?; true } catch { _ => return .None }
+            }
         },
-        .None => req.push_str("\r\n"),
+        .None => {
+            req.push_str("\r\n")
+            let hdr_raw: [u8] = req
+            let _ = try { std.sys.Net.send(fd, hdr_raw)?; true } catch { _ => return .None }
+        },
     }
-    let req_raw: [u8] = req
-    let _ = try { std.sys.Net.send(fd, req_raw)?; true } catch { _ => return .None }
 
     let resp = std.bytes.Bytes.with_capacity(8192u64)
     let hdr_end_opt: Option<u64> = .None
@@ -201,7 +312,7 @@ pub fn call(sock_path: str, method: str, path: str, body: Option<str>) -> Option
         let n = try { std.bytes.Bytes.read_from_borrowed_fd_upto(mut resp, fd.borrow(), 16384u64)? } catch { _ => 0u64 }
         if n == 0u64 { break }
         if hdr_end_opt.is_none() {
-            if find_header_end(resp) is .Some(he) {
+            if find_header_end_from(resp, 0u64) is .Some(he) {
                 hdr_end_opt = .Some(he)
                 let rr: [u8] = resp
                 cl_opt = parse_content_length(slice_to_str(rr[0..he]))
@@ -223,21 +334,51 @@ pub fn call(sock_path: str, method: str, path: str, body: Option<str>) -> Option
     .Some((code, slice_to_str(rr2[he..bend])))
 }
 
-pub fn spawn_daemon(home: str) -> bool needs { std.sys.Fs, std.sys.Process } {
-    let cands: Vec<str> = []
-    if !home.is_empty() {
-        cands.push("$home/.local/bin/bloodtorrent")
-        cands.push("$home/.local/bin/torr")
+pub fn call(sock_path: str, method: str, path: str, body: Option<str>) -> Option<(u16, str)> needs { std.sys.Net, std.os.Libc, IpcBridge } {
+    match body {
+        .Some(b) => {
+            let raw: [u8] = b
+            call_raw(sock_path, method, path, .Some("application/json"), .Some(raw))
+        },
+        .None => call_raw(sock_path, method, path, .None, .None),
     }
-    cands.push("/Applications/BloodTorrent.app/Contents/MacOS/bloodtorrent-cli")
-    cands.push("/usr/local/bin/bloodtorrent")
-    cands.push("/opt/homebrew/bin/bloodtorrent")
+}
 
+pub fn call_bytes(
+    sock_path: str,
+    method: str,
+    path: str,
+    content_type: str,
+    body: [u8],
+) -> Option<(u16, str)> needs { std.sys.Net, std.os.Libc, IpcBridge } {
+    call_raw(sock_path, method, path, .Some(content_type.clone()), .Some(body))
+}
+
+pub fn spawn_daemon(home: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     let bin = ""
-    for i in 0u64..cands.len() {
-        if std.sys.Fs.exists(cands[i]) ?? false {
-            bin = cands[i].clone()
-            break
+    if std.os.linux() {
+        let exe = try { std.sys.Process.self_path()? } catch { _ => "" }
+        if !exe.is_empty() {
+            let dir = try { std.path.parent(exe)? } catch { _ => "" }
+            if !dir.is_empty() {
+                let cand = std.path.join(dir, "bloodtorrent")
+                if std.sys.Fs.exists(cand) ?? false { bin = move cand }
+            }
+        }
+    } else {
+        let cands: Vec<str> = []
+        if !home.is_empty() {
+            cands.push("$home/.local/bin/bloodtorrent")
+            cands.push("$home/.local/bin/torr")
+        }
+        cands.push("/Applications/BloodTorrent.app/Contents/MacOS/bloodtorrent-cli")
+        cands.push("/usr/local/bin/bloodtorrent")
+        cands.push("/opt/homebrew/bin/bloodtorrent")
+        for i in 0u64..cands.len() {
+            if std.sys.Fs.exists(cands[i]) ?? false {
+                bin = cands[i].clone()
+                break
+            }
         }
     }
     if bin.is_empty() { return false }
@@ -263,26 +404,14 @@ pub fn read_clipboard() -> str needs { MacUiBridge } {
     slice_to_str(raw[0..n]).trim()
 }
 
-pub fn open_path(path: str) needs { std.sys.Process } {
-    if path.is_empty() { return }
-    let cmd = std.sys.Command {
-        program: "/usr/bin/open",
-        args: [path.clone()],
-        cwd: "",
-        stdout: std.sys.Stream.Null,
-        stderr: std.sys.Stream.Null,
-        timeout_ns: 0u64,
+pub fn open_path(path: str) -> bool needs { std.sys.Process } {
+    if path.is_empty() { return false }
+    if std.os.linux() {
+        let args: Vec<str> = [path_arg(path)]
+        return spawn_detached("xdg-open", args)
     }
-    let opts = std.sys.SpawnOptions {
-        stdin: std.sys.StdinMode.Null, stdout: std.sys.Stream.Null, stderr: std.sys.Stream.Null,
-        own_group: true, reset_sigpipe: true, detached: true,
-    }
-    if try { Option<std.sys.IoChild>.Some(std.sys.spawn_io(cmd, opts)?) } catch { _ => Option<std.sys.IoChild>.None } is .Some(ch) {
-        match std.sys.IoChild.detach(move ch) {
-            .Ok(_) => (),
-            .Err(e) => { let std.sys.IoDetachError { child: c2, error: _ } = move e; std.sys.IoChild.abort(move c2) },
-        }
-    }
+    let args: Vec<str> = [path.clone()]
+    return spawn_detached("/usr/bin/open", args)
 }
 
 pub fn pick_file() -> str needs { MacUiBridge } {
@@ -292,4 +421,655 @@ pub fn pick_file() -> str needs { MacUiBridge } {
     if n == 0u64 { return "" }
     let raw: [u8] = buf
     slice_to_str(raw[0..n])
+}
+
+pub fn gui_runtime_dir() -> str needs { std.sys.Env, std.sys.Fs, IpcBridge } {
+    let rt = std.sys.Env.var("XDG_RUNTIME_DIR") ?? ""
+    if !rt.is_empty() {
+        let dir = "$rt/bloodtorrent"
+        if !ensure_private_dir(dir.clone()) { return "" }
+        return dir
+    }
+    let h = home_dir()
+    if h.is_empty() { return "" }
+    let state_dir = "$h/.local/state"
+    let ok = try { std.sys.Fs.make_dir_all(state_dir)?; true } catch { _ => false }
+    if !ok { return "" }
+    let torr_dir = "$h/.local/state/torr"
+    if !ensure_private_dir(torr_dir) { return "" }
+    let dir = "$h/.local/state/torr/bloodtorrent"
+    if !ensure_private_dir(dir.clone()) { return "" }
+    dir
+}
+
+pub fn gui_lock_path(dir: str) -> str { std.path.join(dir, "gui.lock") }
+pub fn gui_queue_dir(dir: str) -> str { std.path.join(dir, "incoming.d") }
+
+pub fn acquire_gui_lock(path: str) -> i32 needs { IpcBridge } {
+    let raw: [u8] = path
+    IpcBridge.gui_instance_lock(raw)
+}
+
+priv fn pad_u64(v: u64, width: u64) -> str {
+    let s = "$v"
+    if s.len() >= width { return s }
+    let out = std.bytes.Bytes.with_capacity(width)
+    let rem = width - s.len()
+    for _ in 0u64..rem { out.push_byte('0') }
+    out.push_str(s)
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+pub fn enqueue_source(queue_dir: str, seq: u64, source: str) -> bool needs { std.sys.Process, IpcBridge } {
+    if queue_dir.is_empty() || source.is_empty() { return false }
+    if !ensure_private_dir(queue_dir.clone()) { return false }
+    let pid = std.sys.Process.pid().to_u64()
+    let ns = std.perf.now_ns()
+    let ns_pad = pad_u64(ns, 20u64)
+    let pid_pad = pad_u64(pid, 10u64)
+    let seq_pad = pad_u64(seq, 6u64)
+    let data_bytes: [u8] = source
+    for attempt in 0u64..16u64 {
+        let tmp_name = ".tmp-$ns_pad-$pid_pad-$seq_pad-$attempt"
+        let final_name = "$ns_pad-$pid_pad-$seq_pad-$attempt.item"
+        let tmp_path = std.path.join(queue_dir.clone(), tmp_name)
+        let final_path = std.path.join(queue_dir.clone(), final_name)
+        let tb: [u8] = tmp_path
+        let fb: [u8] = final_path
+        if IpcBridge.write_queue_item(tb, fb, data_bytes) == 0i32 {
+            return true
+        }
+    }
+    false
+}
+
+priv fn sort_strings(mut items: Vec<str>) {
+    let n = items.len()
+    for i in 1u64..n {
+        let key = items[i].clone()
+        let j = i
+        while j > 0u64 && items[j - 1u64] > key {
+            items[j] = items[j - 1u64].clone()
+            j -= 1u64
+        }
+        items[j] = move key
+    }
+}
+
+pub fn take_sources(queue_dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let entries = try { std.sys.Fs.list(queue_dir.clone())? } catch { _ => return out }
+    let names: Vec<str> = []
+    for i in 0u64..entries.len() {
+        let e = entries[i]
+        if (e.kind is std.sys.FileKind.File) && !e.name.starts_with(".") && e.name.ends_with(".item") {
+            names.push(e.name.clone())
+        }
+    }
+    sort_strings(mut names)
+    for i in 0u64..names.len() {
+        let full = std.path.join(queue_dir.clone(), names[i].clone())
+        let raw_opt = try { Option<Vec<u8>>.Some(std.sys.Fs.read(full.clone())?) } catch { _ => Option<Vec<u8>>.None }
+        let _ = try { std.sys.Fs.remove(full)?; true } catch { _ => false }
+        if raw_opt is .Some(raw) {
+            let s = std.text.from_utf8_lossy(raw)
+            if !s.is_empty() { out.push(move s) }
+        }
+    }
+    out
+}
+
+pub fn path_arg(path: str) -> str {
+    if path.is_empty() || path.starts_with("/") || path.starts_with("./") || path.starts_with("../") {
+        path.clone()
+    } else {
+        "./$path"
+    }
+}
+
+pub fn spawn_detached(program: str, args: Vec<str>) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: program.clone(),
+        args: args.clone(),
+        cwd: "",
+        stdout: std.sys.Stream.Null,
+        stderr: std.sys.Stream.Null,
+        timeout_ns: 0u64,
+    }
+    let opts = std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Null,
+        stdout: std.sys.Stream.Null,
+        stderr: std.sys.Stream.Null,
+        own_group: true,
+        reset_sigpipe: true,
+        detached: true,
+    }
+    let child = try { std.sys.spawn_io(cmd, opts)? } catch { _ => return false }
+    match std.sys.IoChild.detach(move child) {
+        .Ok(_) => true,
+        .Err(err) => {
+            let std.sys.IoDetachError { child: ch, error: _ } = move err
+            std.sys.IoChild.abort(move ch)
+            false
+        },
+    }
+}
+
+priv fn is_stopped(stop_flag: std.sync.Shared<std.sync.Atomic<bool>>) -> bool {
+    stop_flag.with { a => a.load(std.sync.Ordering.Acquire) }
+}
+
+priv fn store_pid(pid_slot: std.sync.Shared<std.sync.Atomic<i32>>, pid: i32) {
+    pid_slot.with { a => a.store(pid, std.sync.Ordering.Release) }
+}
+
+pub fn run_capture_bounded(
+    program: str,
+    args: Vec<str>,
+    max_bytes: u64,
+    timeout_ns: u64,
+    stop_flag: std.sync.Shared<std.sync.Atomic<bool>>,
+    pid_slot: std.sync.Shared<std.sync.Atomic<i32>>,
+) -> CaptureResult needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: program.clone(),
+        args: args.clone(),
+        cwd: "",
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Null,
+        timeout_ns: 0u64,
+    }
+    let opts = std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Null,
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Null,
+        own_group: true,
+        reset_sigpipe: true,
+        detached: false,
+    }
+    let child = try { std.sys.spawn_io(cmd, opts)? } catch { _ => return .SpawnFailed }
+    store_pid(pid_slot, child.pid().to_i32())
+
+    let start_ns = std.perf.now_ns()
+    let buf = std.bytes.Bytes.with_capacity(4096u64)
+    let aborted = false
+    loop {
+        if is_stopped(stop_flag) {
+            aborted = true
+            break
+        }
+        if timeout_ns > 0u64 && std.perf.now_ns() - start_ns >= timeout_ns {
+            aborted = true
+            break
+        }
+        let step_res: i64 = try {
+            child.read_stdout_within(mut buf, 100_000_000u64)?.to_i64()
+        } catch {
+            err => match err.kind {
+                .TimedOut | .WouldBlock => -1i64,
+                _ => -2i64,
+            },
+        }
+        if buf.len() > max_bytes {
+            aborted = true
+            break
+        }
+        if step_res == 0i64 { break }
+        if step_res == -2i64 {
+            aborted = true
+            break
+        }
+    }
+
+    if aborted {
+        std.sys.IoChild.abort(move child)
+        store_pid(pid_slot, 0i32)
+        return .Aborted
+    }
+
+    let exit_opt: Option<std.sys.Exit> = .None
+    let wait_start = std.perf.now_ns()
+    loop {
+        if is_stopped(stop_flag) {
+            aborted = true
+            break
+        }
+        let w = try { child.wait_within(50_000_000u64)? } catch { _ => Option<std.sys.Exit>.None }
+        if w is .Some(ex) {
+            exit_opt = .Some(ex)
+            break
+        }
+        if std.perf.now_ns() - wait_start >= 2_000_000_000u64 {
+            aborted = true
+            break
+        }
+    }
+
+    if aborted {
+        std.sys.IoChild.abort(move child)
+        store_pid(pid_slot, 0i32)
+        return .Aborted
+    }
+
+    let final_exit = match exit_opt {
+        .Some(ex) => {
+            let _ = try { std.sys.IoChild.wait(move child)?; true } catch { _ => false }
+            ex
+        },
+        .None => try { std.sys.IoChild.wait(move child)? } catch { _ => std.sys.Exit.Unknown },
+    }
+    store_pid(pid_slot, 0i32)
+    let code: i32 = match final_exit {
+        .Code(c) => c.to_i32(),
+        _ => -1i32,
+    }
+    .Ok { code, bytes: move buf }
+}
+
+pub fn play_in_mpv(target: str) -> bool needs { std.sys.Process } {
+    let args: Vec<str> = ["--", target.clone()]
+    spawn_detached("mpv", args)
+}
+
+pub fn xdg_open(target: str) -> bool needs { std.sys.Process } {
+    let args: Vec<str> = [path_arg(target)]
+    spawn_detached("xdg-open", args)
+}
+
+pub fn read_wl_paste(
+    stop_flag: std.sync.Shared<std.sync.Atomic<bool>>,
+    pid_slot: std.sync.Shared<std.sync.Atomic<i32>>,
+) -> Option<str> needs { std.sys.Process } {
+    let args: Vec<str> = ["--no-newline", "--type", "text"]
+    match run_capture_bounded("wl-paste", args, MAX_CLIPBOARD_BYTES, 2_000_000_000u64, stop_flag, pid_slot) {
+        .Ok { code: 0, bytes } => .Some(std.bytes.Bytes.into_str_lossy(move bytes)),
+        _ => .None,
+    }
+}
+
+priv fn hex_val(b: u8) -> i32 {
+    if b >= '0' && b <= '9' { (b - '0').to_i32() }
+    else if b >= 'a' && b <= 'f' { (b - 'a' + 10u8).to_i32() }
+    else if b >= 'A' && b <= 'F' { (b - 'A' + 10u8).to_i32() }
+    else { -1i32 }
+}
+
+priv fn percent_decode_path(encoded: str) -> Option<str> {
+    let raw: [u8] = encoded
+    let out = std.bytes.Bytes.with_capacity(raw.len())
+    let i: u64 = 0u64
+    while i < raw.len() {
+        let b = raw[i]
+        if b == 0u8 { return .None }
+        if b == '%' {
+            if i + 2u64 >= raw.len() { return .None }
+            let hi = hex_val(raw[i + 1u64])
+            let lo = hex_val(raw[i + 2u64])
+            if hi < 0i32 || lo < 0i32 { return .None }
+            let decoded = ((hi << 4i32) | lo).to_u8()
+            if decoded == 0u8 { return .None }
+            out.push_byte(decoded)
+            i += 3u64
+        } else {
+            out.push_byte(b)
+            i += 1u64
+        }
+    }
+    try { Option<str>.Some(std.bytes.Bytes.into_str(move out)?) } catch { _ => Option<str>.None }
+}
+
+pub fn normalize_source(raw: str, home_dir: str) -> NormalizedSource {
+    let low = ascii_lower(raw.clone())
+    if low.starts_with("file://") {
+        let rest = raw[7u64..raw.len()]
+        let rest_low = ascii_lower(rest.clone())
+        let encoded = if rest.starts_with("/") {
+            rest.clone()
+        } else if rest_low.starts_with("localhost/") {
+            rest[9u64..rest.len()].clone()
+        } else {
+            return .InvalidFileUri
+        }
+        let .Some(decoded) = percent_decode_path(encoded) else { return .InvalidFileUri }
+        if decoded.is_empty() || !decoded.starts_with("/") { return .InvalidFileUri }
+        return .Value { path: move decoded }
+    }
+    if raw.starts_with("~/") {
+        if !home_dir.is_empty() {
+            return .Value { path: "$home_dir/${raw[2u64..raw.len()]}" }
+        }
+    }
+    .Value { path: raw.clone() }
+}
+
+pub fn resolve_cli_source(raw: str, home_dir: str, cwd: str) -> str {
+    let low = ascii_lower(raw.clone())
+    if low.starts_with("magnet:") || low.starts_with("http://") || low.starts_with("https://") || low.starts_with("file://") {
+        return raw.clone()
+    }
+    if raw.starts_with("~/") {
+        if !home_dir.is_empty() { return "$home_dir/${raw[2u64..raw.len()]}" }
+        return raw.clone()
+    }
+    if raw.starts_with("/") || cwd.is_empty() {
+        return raw.clone()
+    }
+    std.path.join(cwd, raw)
+}
+
+priv fn parse_strict_ipv4(s: str) -> Option<u32> {
+    let parts = s.split(".")
+    if parts.len() != 4u64 { return .None }
+    let acc: u32 = 0u32
+    for i in 0u64..4u64 {
+        let p = parts[i]
+        let pb: [u8] = p
+        if pb.is_empty() || pb.len() > 3u64 { return .None }
+        if pb.len() > 1u64 && pb[0] == '0' { return .None }
+        let val: u32 = 0u32
+        for k in 0u64..pb.len() {
+            let c = pb[k]
+            if c < '0' || c > '9' { return .None }
+            val = val * 10u32 + (c - '0').to_u32()
+        }
+        if val > 255u32 { return .None }
+        acc = (acc << 8u32) | val
+    }
+    .Some(acc)
+}
+
+priv fn is_public_ipv4(ip: u32) -> bool {
+    let a = (ip >> 24u32) & 255u32
+    let b = (ip >> 16u32) & 255u32
+    let c = (ip >> 8u32) & 255u32
+    if a == 0u32 || a == 10u32 || a == 127u32 { return false }
+    if a == 100u32 && b >= 64u32 && b <= 127u32 { return false }
+    if a == 169u32 && b == 254u32 { return false }
+    if a == 172u32 && b >= 16u32 && b <= 31u32 { return false }
+    if a == 192u32 && b == 0u32 && c == 0u32 { return false }
+    if a == 192u32 && b == 168u32 { return false }
+    if a == 198u32 && (b == 18u32 || b == 19u32) { return false }
+    if a >= 224u32 { return false }
+    true
+}
+
+priv fn ipv4_to_str(ip: u32) -> str {
+    let a = (ip >> 24u32) & 255u32
+    let b = (ip >> 16u32) & 255u32
+    let c = (ip >> 8u32) & 255u32
+    let d = ip & 255u32
+    "$a.$b.$c.$d"
+}
+
+priv fn parse_http_url(raw: str) -> Option<ParsedHttpUrl> {
+    let rb: [u8] = raw
+    if rb.is_empty() { return .None }
+    let end = rb.len()
+    for i in 0u64..rb.len() {
+        let c = rb[i]
+        if c <= 32u8 || c == 127u8 { return .None }
+        if c == '#' && end == rb.len() { end = i }
+    }
+    let s = slice_to_str(rb[0..end])
+    let sep = try { s.find("://")? } catch { _ => return .None }
+    let scheme = ascii_lower(s[0..sep].clone())
+    if scheme != "http" && scheme != "https" { return .None }
+    let rest = s[(sep + 3u64)..s.len()]
+    let rest_b: [u8] = rest
+    let auth_end = rest_b.len()
+    for i in 0u64..rest_b.len() {
+        if rest_b[i] == '/' || rest_b[i] == '?' {
+            auth_end = i
+            break
+        }
+    }
+    if auth_end == 0u64 { return .None }
+    let authority = rest[0..auth_end].clone()
+    let path_and_query = if auth_end == rest_b.len() {
+        "/".clone()
+    } else if rest_b[auth_end] == '?' {
+        "/${rest[auth_end..rest_b.len()]}"
+    } else {
+        rest[auth_end..rest_b.len()].clone()
+    }
+
+    let ab: [u8] = authority
+    let colon_pos = ab.len()
+    for i in 0u64..ab.len() {
+        let c = ab[i]
+        if c == '@' || c == '[' || c == ']' || c == '\\' || c == '/' { return .None }
+        if c == ':' {
+            if colon_pos < ab.len() { return .None }
+            colon_pos = i
+        }
+    }
+    let raw_host = if colon_pos < ab.len() { authority[0..colon_pos].clone() } else { authority.clone() }
+    let port: u16 = if colon_pos < ab.len() {
+        let pstr = authority[(colon_pos + 1u64)..ab.len()]
+        let pb: [u8] = pstr
+        if pb.is_empty() || pb.len() > 5u64 { return .None }
+        let pv: u64 = 0u64
+        for i in 0u64..pb.len() {
+            if pb[i] < '0' || pb[i] > '9' { return .None }
+            pv = pv * 10u64 + (pb[i] - '0').to_u64()
+        }
+        if pv == 0u64 || pv > 65535u64 { return .None }
+        pv.to_u16()
+    } else if scheme == "https" {
+        443u16
+    } else {
+        80u16
+    }
+
+    let low_host = ascii_lower(raw_host)
+    let hb_raw: [u8] = low_host
+    let host_len = if !hb_raw.is_empty() && hb_raw[hb_raw.len() - 1u64] == '.' { hb_raw.len() - 1u64 } else { hb_raw.len() }
+    if host_len == 0u64 || host_len > 253u64 { return .None }
+    let host = slice_to_str(hb_raw[0..host_len])
+    let hb: [u8] = host
+    if hb[0] == '-' || hb[0] == '.' { return .None }
+    for i in 0u64..hb.len() {
+        let c = hb[i]
+        let ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.'
+        if !ok { return .None }
+    }
+    if host == "localhost" || host.ends_with(".localhost") { return .None }
+
+    let norm_auth = if colon_pos < ab.len() { "$host:$port" } else { host.clone() }
+    let normalized = "$scheme://$norm_auth$path_and_query"
+    .Some(ParsedHttpUrl { scheme, host, port, authority: norm_auth, path_and_query, normalized })
+}
+
+priv fn resolve_public_ipv4(host: str) -> Option<str> needs { std.sys.Dns } {
+    if parse_strict_ipv4(host.clone()) is .Some(ip) {
+        if is_public_ipv4(ip) { return .Some(ipv4_to_str(ip)) }
+        return .None
+    }
+    let addrs = try { std.sys.Dns.resolve(host)? } catch { _ => return .None }
+    let chosen: Option<str> = .None
+    for i in 0u64..addrs.len() {
+        if parse_strict_ipv4(addrs[i].clone()) is .Some(ip) {
+            if !is_public_ipv4(ip) { return .None }
+            if chosen.is_none() {
+                chosen = .Some(ipv4_to_str(ip))
+            }
+        }
+    }
+    chosen
+}
+
+priv fn fetch_bind_interface(sock_path: str) -> Option<str> needs { std.sys.Net, std.os.Libc, IpcBridge } {
+    let .Some((code, body)) = call(sock_path, "GET", "/api/v1/config", .None) else { return .None }
+    if code != 200u16 { return .None }
+    let raw: [u8] = body
+    let cfg = try { std.json.Cursor.new(raw).field("config")? } catch { _ => return .None }
+    let field_opt = try { cfg.opt_field("bind_interface")? } catch { _ => return .None }
+    let .Some(fv) = field_opt else { return .Some("") }
+    if try { fv.as_null()?; true } catch { _ => false } {
+        return .Some("")
+    }
+    let s = try { fv.as_str()? } catch { _ => return .None }
+    .Some(move s)
+}
+
+priv fn parse_response_headers(raw: [u8]) -> Option<(u16, Option<str>, u64)> {
+    let offset: u64 = 0u64
+    loop {
+        let .Some(he) = find_header_end_from(raw, offset) else { return .None }
+        if he > MAX_REMOTE_HEADER_BYTES { return .None }
+        let hdr = slice_to_str(raw[offset..he])
+        let lines = hdr.split("\r\n")
+        if lines.is_empty() { return .None }
+        let status_parts = lines[0].split(" ")
+        if status_parts.len() < 2u64 { return .None }
+        let code = (try { std.num.parse_u64(status_parts[1])? } catch { _ => return .None }).to_u16()
+        if code >= 100u16 && code < 200u16 {
+            offset = he
+            continue
+        }
+        let loc_opt: Option<str> = .None
+        for i in 1u64..lines.len() {
+            let ln = lines[i]
+            let lb: [u8] = ln
+            if lb.len() >= 9u64 {
+                let pfx = ascii_lower(slice_to_str(lb[0..9]))
+                if pfx == "location:" {
+                    loc_opt = .Some(ln[9..ln.len()].trim().clone())
+                    break
+                }
+            }
+        }
+        return .Some((code, move loc_opt, he))
+    }
+}
+
+priv fn resolve_redirect_url(cur: ParsedHttpUrl, raw_loc: str) -> Option<str> {
+    let loc = raw_loc.trim()
+    let lb: [u8] = loc
+    if lb.is_empty() { return .None }
+    for i in 0u64..lb.len() {
+        if lb[i] <= 32u8 || lb[i] == 127u8 { return .None }
+    }
+    if try { let _ = loc.find("://")?; true } catch { _ => false } {
+        return .Some(loc.clone())
+    }
+    for i in 0u64..lb.len() {
+        if lb[i] == '/' || lb[i] == '?' || lb[i] == '#' { break }
+        if lb[i] == ':' { return .Some(loc.clone()) }
+    }
+    if loc.starts_with("//") {
+        return .Some("${cur.scheme}:$loc")
+    }
+    if loc.starts_with("/") {
+        return .Some("${cur.scheme}://${cur.authority}$loc")
+    }
+    let pq: [u8] = cur.path_and_query
+    let qpos = pq.len()
+    for i in 0u64..pq.len() {
+        if pq[i] == '?' { qpos = i; break }
+    }
+    let base_path = slice_to_str(pq[0..qpos])
+    if loc.starts_with("?") {
+        return .Some("${cur.scheme}://${cur.authority}$base_path$loc")
+    }
+    let bp: [u8] = base_path
+    let last_slash: u64 = 0u64
+    for i in 0u64..bp.len() {
+        if bp[i] == '/' { last_slash = i }
+    }
+    let dir_prefix = slice_to_str(bp[0..(last_slash + 1u64)])
+    .Some("${cur.scheme}://${cur.authority}$dir_prefix$loc")
+}
+
+pub fn fetch_remote_torrent(
+    sock_path: str,
+    url: str,
+    stop_flag: std.sync.Shared<std.sync.Atomic<bool>>,
+    fetch_pid: std.sync.Shared<std.sync.Atomic<i32>>,
+) -> Option<std.bytes.Bytes> needs { std.sys.Net, std.sys.Dns, std.sys.Process, std.os.Libc, IpcBridge } {
+    let .Some(iface) = fetch_bind_interface(sock_path) else { return .None }
+    if !iface.is_empty() {
+        if !is_valid_bind_interface(iface.clone()) || !net_if_exists(iface.clone()) {
+            return .None
+        }
+    }
+
+    let current = url.clone()
+    let hop: u64 = 0u64
+    loop {
+        if is_stopped(stop_flag) { return .None }
+        let .Some(parsed) = parse_http_url(current.clone()) else { return .None }
+        let .Some(ip) = resolve_public_ipv4(parsed.host.clone()) else { return .None }
+        let args: Vec<str> = [
+            "-q",
+            "-g",
+            "-sS",
+            "-i",
+            "--ipv4",
+            "--noproxy", "*",
+            "--proto", "=http,https",
+            "--connect-timeout", "5",
+            "--max-time", "15",
+            "--max-filesize", "16777216",
+            "--resolve", "${parsed.host}:${parsed.port}:$ip",
+        ]
+        if !iface.is_empty() {
+            args.push("--interface")
+            args.push(iface.clone())
+        }
+        args.push("--")
+        args.push(parsed.normalized.clone())
+
+        let res = run_capture_bounded(
+            "curl",
+            args,
+            MAX_REMOTE_TORRENT_BYTES + MAX_REMOTE_HEADER_BYTES,
+            17_000_000_000u64,
+            stop_flag,
+            fetch_pid,
+        )
+        let bytes = match move res {
+            .Ok { code: 0, bytes } => move bytes,
+            _ => return .None,
+        }
+        let raw: [u8] = bytes
+        let .Some((code, loc_opt, body_start)) = parse_response_headers(raw) else { return .None }
+        let body_len = raw.len() - body_start
+        if body_len > MAX_REMOTE_TORRENT_BYTES { return .None }
+
+        if code == 200u16 {
+            if body_len == 0u64 { return .None }
+            let body = std.bytes.Bytes.with_capacity(body_len)
+            body.push_bytes(raw[body_start..raw.len()])
+            return .Some(move body)
+        }
+        if code == 301u16 || code == 302u16 || code == 303u16 || code == 307u16 || code == 308u16 {
+            if hop >= MAX_REMOTE_REDIRECTS { return .None }
+            let .Some(loc) = loc_opt else { return .None }
+            let .Some(next_url) = resolve_redirect_url(parsed, loc) else { return .None }
+            current = move next_url
+            hop += 1u64
+            continue
+        }
+        return .None
+    }
+}
+
+pub fn percent_encode(raw: str) -> str {
+    let b: [u8] = raw
+    let hex = "0123456789ABCDEF"
+    let hb: [u8] = hex
+    let out = std.bytes.Bytes.with_capacity(b.len() * 2u64 + 8u64)
+    for i in 0u64..b.len() {
+        let c = b[i]
+        let keep = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~'
+        if keep {
+            out.push_byte(c)
+        } else {
+            out.push_byte('%')
+            out.push_byte(hb[(c >> 4u8).to_u64()])
+            out.push_byte(hb[(c & 15u8).to_u64()])
+        }
+    }
+    std.bytes.Bytes.into_str_lossy(move out)
 }

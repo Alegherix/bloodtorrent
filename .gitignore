@@ -11,3 +11,7 @@ app/.blood/
 /bloodtorrent-gui
 .wrangler/
 site/launch.mp4
+/out/
+/wgpu/
+/tests/.tmp/
+__pycache__/

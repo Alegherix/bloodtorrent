@@ -1,0 +1,13 @@
+#!/bin/sh
+wgpu="$(dirname "$(readlink -f "$0")")/wgpu"
+compile_only=0
+for arg in "$@"; do
+    if [ "$arg" = "-c" ]; then
+        compile_only=1
+        break
+    fi
+done
+if [ "$compile_only" = 1 ]; then
+    exec clang -DUI_LINUX_HAS_WGPU=1 -I"$wgpu/include" "$@"
+fi
+exec clang -DUI_LINUX_HAS_WGPU=1 -I"$wgpu/include" -L"$wgpu/lib" -Xlinker -rpath -Xlinker "${WGPU_AT:-\$ORIGIN}" "$@"

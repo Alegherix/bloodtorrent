@@ -19,10 +19,20 @@ Package {
             "unix_connect",
             "cast_kill_pgroup",
             "cast_pid_alive",
+            "secure_private_dir",
+            "sock_bind_to_device",
+            "tcp_connect_device",
+            "sock_peer_ipv4",
         ]
+        common: Link {
+            c_sources: ["posix.c"]
+        }
         macos: Link {
             c_sources: ["cast_tls.c"]
             frameworks: ["Network", "Security"]
+        }
+        linux: Link {
+            c_sources: ["cast_linux.c"]
         }
     }
 }

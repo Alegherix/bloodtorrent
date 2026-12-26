@@ -112,6 +112,17 @@ pub fn torrent_folder(download_dir: str, meta: torr.metainfo.Metainfo) -> str {
     std.path.join(download_dir, "$slug-$h8")
 }
 
+priv fn close_raw_fds(mut file_fds: Vec<i32>) needs { std.sys.Fs } {
+    for j in 0u64..file_fds.len() {
+        let rawj = file_fds[j]
+        if rawj >= 0i32 {
+            let fj = std.os.from_raw(rawj)
+            std.sys.Fs.close_quiet(move fj)
+            file_fds[j] = -1i32
+        }
+    }
+}
+
 /// Open and pre-size all non-padding files for a torrent inside `<download_dir>/<slug>-<hash8>`.
 pub fn open_torrent_disk(download_dir: str, meta: torr.metainfo.Metainfo) -> TorrentDisk needs { std.sys.Fs, std.os.Libc, torr.sys.OsExt } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(download_dir)?
@@ -132,7 +143,13 @@ pub fn open_torrent_disk(download_dir: str, meta: torr.metainfo.Metainfo) -> Tor
         let full = std.path.join(folder, fe.rel_path)
         let parent_dir = try { std.path.parent(full)? } catch { _ => folder.clone() }
         if !parent_dir.is_empty() && parent_dir != folder {
-            std.sys.Fs.make_dir_all(parent_dir)?
+            let mk = try { std.sys.Fs.make_dir_all(parent_dir)?; true } catch {
+                err => {
+                    close_raw_fds(mut file_fds)
+                    fail err
+                }
+            }
+            let _ = mk
         }
         let existing_size: u64 = try {
             let st = std.sys.Fs.lstat(full)?
@@ -140,7 +157,12 @@ pub fn open_torrent_disk(download_dir: str, meta: torr.metainfo.Metainfo) -> Tor
         } catch {
             _ => 0u64,
         }
-        let fd = std.sys.Fs.open(full, .ReadWriteCreateNoFollow)?
+        let fd = try { std.sys.Fs.open(full, .ReadWriteCreateNoFollow)? } catch {
+            err => {
+                close_raw_fds(mut file_fds)
+                fail err
+            }
+        }
         let raw = std.os.into_raw(move fd)
         if existing_size > 0u64 {
             had_existing = true

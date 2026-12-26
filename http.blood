@@ -23,10 +23,16 @@ pub struct ServerContext {
     pub http_enabled: bool
     pub loopback_only: bool
     pub api_token: Option<str>
+    pub media_token: str
     pub ui_html: str
     pub ffmpeg_path: Option<str>
     pub ffprobe_path: Option<str>
     pub home_dir: str
+}
+
+pub struct PendingConn {
+    pub fd: i32
+    pub media: bool
 }
 
 /// RFC 9110 Range selection.
@@ -139,6 +145,7 @@ priv fn status_reason(status: u16) -> str {
     else if status == 401u16 { "Unauthorized" }
     else if status == 403u16 { "Forbidden" }
     else if status == 404u16 { "Not Found" }
+    else if status == 405u16 { "Method Not Allowed" }
     else if status == 409u16 { "Conflict" }
     else if status == 415u16 { "Unsupported Media Type" }
     else if status == 416u16 { "Range Not Satisfiable" }
@@ -151,6 +158,7 @@ pub fn read_http_request(
     fd: std.os.Fd,
     mut buf: std.bytes.Bytes,
     stop_flag: std.sync.Shared<std.sync.Atomic<bool>>,
+    max_body: u64,
 ) -> Option<HttpRequest> needs { std.sys.Net, std.sys.Poll } {
     let poller = try { std.sys.Poll.open()? } catch { _ => return .None }
     defer { std.sys.Poll.close(mut poller) ?? () }
@@ -209,7 +217,7 @@ pub fn read_http_request(
         }
         headers.insert(move k, move v)
     }
-    if content_len > MAX_REQ_BODY {
+    if content_len > max_body {
         return .None
     }
     while buf.len() < body_start + content_len {
@@ -721,6 +729,10 @@ priv fn serve_remux(
         let hdr = "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         return write_all_sock(fd, hdr)
     }
+    std.sync.Shared.with_mutex(handle.shared, { mut st => st.active_streams += 1u64 })
+    defer std.sync.Shared.with_mutex(handle.shared, { mut st =>
+        if st.active_streams > 0u64 { st.active_streams -= 1u64 }
+    })
 
     let args: Vec<str> = ["-v", "error", "-nostdin", "-protocol_whitelist", "file,http,tcp"]
     if start_opt is .Some(st_s) {
@@ -833,7 +845,7 @@ priv fn spawn_detached(program: str, args: Vec<str>) -> bool needs { std.sys.Pro
 
 priv fn launch_one_player(player: str, url: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     if player == "browser" {
-        return spawn_detached("/usr/bin/open", [url.clone()])
+        return spawn_detached(torr.sys.system_opener(), [url.clone()])
     }
     let (app_path, bin_name) = if player == "iina" {
         ("/Applications/IINA.app", "iina")
@@ -845,7 +857,7 @@ priv fn launch_one_player(player: str, url: str) -> bool needs { std.sys.Fs, std
         return false
     }
     if (std.sys.Fs.exists(app_path) ?? false) {
-        return spawn_detached("/usr/bin/open", ["-a", app_path, url.clone()])
+        return spawn_detached(torr.sys.system_opener(), ["-a", app_path, url.clone()])
     }
     let dirs = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
     for i in 0u64..dirs.len() {
@@ -860,7 +872,7 @@ priv fn launch_one_player(player: str, url: str) -> bool needs { std.sys.Fs, std
 priv fn open_in_system_or_finder(file_path: str, folder_path: str) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
     if !file_path.is_empty() && (std.sys.Fs.exists(file_path) ?? false) {
         let cmd = std.sys.Command {
-            program: "/usr/bin/open",
+            program: torr.sys.system_opener(),
             args: [file_path.clone()],
             cwd: "",
             stdout: std.sys.Stream.Null,
@@ -874,12 +886,14 @@ priv fn open_in_system_or_finder(file_path: str, folder_path: str) -> Option<str
         if ok {
             return .Some("system")
         }
-        if spawn_detached("/usr/bin/open", ["-R", file_path.clone()]) {
-            return .Some("finder")
+        if std.os.macos() {
+            if spawn_detached(torr.sys.system_opener(), ["-R", file_path.clone()]) {
+                return .Some("finder")
+            }
         }
     }
     if !folder_path.is_empty() && (std.sys.Fs.exists(folder_path) ?? false) {
-        if spawn_detached("/usr/bin/open", [folder_path.clone()]) {
+        if spawn_detached(torr.sys.system_opener(), [folder_path.clone()]) {
             return .Some("finder")
         }
     }
@@ -908,6 +922,11 @@ pub fn json_bool_opt(body: [u8], key: str) -> Option<bool> {
     let cur = std.json.Cursor.new(body)
     let f = try { cur.field(key)? } catch { _ => return .None }
     try { Option<bool>.Some(f.as_bool()?) } catch { _ => Option<bool>.None }
+}
+
+pub fn json_has_field(body: [u8], key: str) -> bool {
+    let cur = std.json.Cursor.new(body)
+    try { let _ = cur.field(key)?; true } catch { _ => false }
 }
 
 pub fn json_is_null(body: [u8], key: str) -> bool {
@@ -947,22 +966,38 @@ priv fn ensure_local_http_url(
     want_local_http: std.sync.Shared<std.sync.Atomic<bool>>,
     local_http_port: std.sync.Shared<std.sync.Atomic<u64>>,
 ) -> str needs { std.sys.Clock } {
-    let cur = local_http_port.with { a => a.load(std.sync.Ordering.Acquire) }
-    if cur > 0u64 {
-        return "http://127.0.0.1:$cur"
-    }
-    if !ctx.base_url.is_empty() {
-        return ctx.base_url.clone()
+    if ctx.media_token.is_empty() {
+        return ""
     }
     want_local_http.with { a => a.store(true, std.sync.Ordering.Release) }
     for _ in 0u64..60u64 {
         let p = local_http_port.with { a => a.load(std.sync.Ordering.Acquire) }
         if p > 0u64 {
-            return "http://127.0.0.1:$p"
+            return "http://127.0.0.1:$p/${ctx.media_token}"
         }
         std.time.sleep(std.time.millis(15i64))
     }
     ""
+}
+
+pub fn media_base_url(
+    ctx: ServerContext,
+    want_local_http: std.sync.Shared<std.sync.Atomic<bool>>,
+    local_http_port: std.sync.Shared<std.sync.Atomic<u64>>,
+) -> str needs { std.sys.Clock } {
+    ensure_local_http_url(ctx, want_local_http, local_http_port)
+}
+
+fn current_media_url(
+    ctx: ServerContext,
+    local_http_port: std.sync.Shared<std.sync.Atomic<u64>>,
+) -> str {
+    let p = local_http_port.with { a => a.load(std.sync.Ordering.Acquire) }
+    if p > 0u64 && !ctx.media_token.is_empty() {
+        "http://127.0.0.1:$p/${ctx.media_token}"
+    } else {
+        ""
+    }
 }
 
 /// Dispatch one parsed HTTP request on `fd`. Returns `true` to keep connection alive.
@@ -1023,7 +1058,9 @@ pub fn dispatch_http(
         out.push_str(",\"download_dir\":")
         torr.sys.push_json_str(mut out, ddir)
         out.push_str(",\"url\":")
-        torr.sys.push_json_str(mut out, ctx.base_url)
+        torr.sys.push_json_str(mut out, current_media_url(ctx, local_http_port))
+        out.push_str(",\"media_url\":")
+        torr.sys.push_json_str(mut out, current_media_url(ctx, local_http_port))
         out.push_str(",\"socket\":")
         torr.sys.push_json_str(mut out, ctx.sock_path)
         out.push_str(",\"http_enabled\":")
@@ -1062,6 +1099,7 @@ pub fn dispatch_http(
             (st.snapshot.clone(), st.config.clone())
         })
         let stats_j = render_stats_json(snap, ctx, cfg)
+        let media_base = ensure_local_http_url(ctx, want_local_http, local_http_port)
         let out = std.bytes.Bytes.with_capacity(1024u64)
         out.push_str("{\"healthy\":true,\"hints\":[],\"stats\":")
         out.push_str(stats_j)
@@ -1072,7 +1110,7 @@ pub fn dispatch_http(
         out.push_str(",\"torrents\":[")
         for i in 0u64..snap.torrents.len() {
             if i > 0u64 { out.push_byte(',') }
-            push_torrent_json(mut out, snap.torrents[i], ctx.base_url, false)
+            push_torrent_json(mut out, snap.torrents[i], media_base, false)
         }
         out.push_str("]}")
         return send_json(fd, 200u16, std.bytes.Bytes.into_str_lossy(move out))
@@ -1093,13 +1131,14 @@ pub fn dispatch_http(
                 (st.snapshot.clone(), st.config.clone())
             })
             let stats_j = render_stats_json(snap, ctx, cfg)
+            let media_base = ensure_local_http_url(ctx, want_local_http, local_http_port)
             let ev = std.bytes.Bytes.with_capacity(2048u64)
             ev.push_str("event: telemetry\ndata: {\"stats\":")
             ev.push_str(stats_j)
             ev.push_str(",\"torrents\":[")
             for i in 0u64..snap.torrents.len() {
                 if i > 0u64 { ev.push_byte(',') }
-                push_torrent_json(mut ev, snap.torrents[i], ctx.base_url, false)
+                push_torrent_json(mut ev, snap.torrents[i], media_base, false)
             }
             ev.push_str("]}\n\n")
             if !write_all_sock(fd, ev) {
@@ -1119,11 +1158,12 @@ pub fn dispatch_http(
     // List torrents
     if m == "GET" && p == "/api/v1/torrents" {
         let snap = std.sync.Shared.with_mutex(handle.shared, { mut st => st.snapshot.clone() })
+        let media_base = ensure_local_http_url(ctx, want_local_http, local_http_port)
         let out = std.bytes.Bytes.with_capacity(1024u64)
         out.push_str("{\"torrents\":[")
         for i in 0u64..snap.torrents.len() {
             if i > 0u64 { out.push_byte(',') }
-            push_torrent_json(mut out, snap.torrents[i], ctx.base_url, false)
+            push_torrent_json(mut out, snap.torrents[i], media_base, false)
         }
         out.push_str("]}")
         return send_json(fd, 200u16, std.bytes.Bytes.into_str_lossy(move out))
@@ -1150,7 +1190,8 @@ pub fn dispatch_http(
             let snap = std.sync.Shared.with_mutex(handle.shared, { mut st => st.snapshot.clone() })
             if lookup_torrent(snap, ih.to_hex()) is .Some(idx) {
                 let out = std.bytes.Bytes.with_capacity(512u64)
-                push_torrent_json(mut out, snap.torrents[idx], ctx.base_url, true)
+                let media_base = ensure_local_http_url(ctx, want_local_http, local_http_port)
+                push_torrent_json(mut out, snap.torrents[idx], media_base, true)
                 return send_json(fd, 200u16, std.bytes.Bytes.into_str_lossy(move out))
             }
             return send_json(fd, 200u16, "{\"info_hash\":\"${ih.to_hex()}\",\"state\":\"downloading\"}")
@@ -1165,6 +1206,12 @@ pub fn dispatch_http(
             let wait_ms = json_u64_field(req.body, "wait_ms") ?? 0u64
             let is_file = std.sys.Fs.exists(src) ?? false
             if is_file {
+                let fstat = try { std.sys.Fs.stat(src)? } catch {
+                    _ => return send_error_json(fd, 400u16, "bad_request", "cannot read torrent file")
+                }
+                if fstat.len > torr.metainfo.MAX_TORRENT_FILE {
+                    return send_error_json(fd, 400u16, "bad_request", "torrent file is too large")
+                }
                 let raw = try { std.sys.Fs.read(src)? } catch {
                     _ => return send_error_json(fd, 400u16, "bad_request", "cannot read torrent file")
                 }
@@ -1182,7 +1229,8 @@ pub fn dispatch_http(
                 let snap = std.sync.Shared.with_mutex(handle.shared, { mut st => st.snapshot.clone() })
                 if lookup_torrent(snap, ih.to_hex()) is .Some(idx) {
                     let out = std.bytes.Bytes.with_capacity(512u64)
-                    push_torrent_json(mut out, snap.torrents[idx], ctx.base_url, true)
+                    let media_base = ensure_local_http_url(ctx, want_local_http, local_http_port)
+                    push_torrent_json(mut out, snap.torrents[idx], media_base, true)
                     return send_json(fd, 200u16, std.bytes.Bytes.into_str_lossy(move out))
                 }
                 return send_json(fd, 200u16, "{\"info_hash\":\"${ih.to_hex()}\",\"state\":\"downloading\"}")
@@ -1214,11 +1262,13 @@ pub fn dispatch_http(
                 let snap = std.sync.Shared.with_mutex(handle.shared, { mut st => st.snapshot.clone() })
                 if lookup_torrent(snap, hex) is .Some(idx) {
                     let st_code: u16 = if snap.torrents[idx].state == "resolving" { 202u16 } else { 200u16 }
+                    let media_base = ensure_local_http_url(ctx, want_local_http, local_http_port)
                     let out = std.bytes.Bytes.with_capacity(512u64)
-                    push_torrent_json(mut out, snap.torrents[idx], ctx.base_url, true)
+                    push_torrent_json(mut out, snap.torrents[idx], media_base, true)
                     return send_json(fd, st_code, std.bytes.Bytes.into_str_lossy(move out))
                 }
-                return send_json(fd, 202u16, "{\"info_hash\":\"$hex\",\"state\":\"resolving\",\"stream_url\":\"${ctx.base_url}/api/v1/torrents/$hex/stream\"}")
+                let media_base = ensure_local_http_url(ctx, want_local_http, local_http_port)
+                return send_json(fd, 202u16, "{\"info_hash\":\"$hex\",\"state\":\"resolving\",\"stream_url\":\"$media_base/api/v1/torrents/$hex/stream\"}")
             }
         }
     }
@@ -1233,7 +1283,8 @@ pub fn dispatch_http(
                 let snap = std.sync.Shared.with_mutex(handle.shared, { mut st => st.snapshot.clone() })
                 if lookup_torrent(snap, id_key) is .Some(idx) {
                     let out = std.bytes.Bytes.with_capacity(1024u64)
-                    push_torrent_json(mut out, snap.torrents[idx], ctx.base_url, true)
+                    let media_base = ensure_local_http_url(ctx, want_local_http, local_http_port)
+                    push_torrent_json(mut out, snap.torrents[idx], media_base, true)
                     return send_json(fd, 200u16, std.bytes.Bytes.into_str_lossy(move out))
                 }
                 return send_error_json(fd, 404u16, "not_found", "torrent not found")
@@ -1275,7 +1326,8 @@ pub fn dispatch_http(
                 let snap = std.sync.Shared.with_mutex(handle.shared, { mut st => st.snapshot.clone() })
                 if lookup_torrent(snap, id_key) is .Some(idx) {
                     let out = std.bytes.Bytes.with_capacity(512u64)
-                    push_torrent_json(mut out, snap.torrents[idx], ctx.base_url, true)
+                    let media_base = ensure_local_http_url(ctx, want_local_http, local_http_port)
+                    push_torrent_json(mut out, snap.torrents[idx], media_base, true)
                     return send_json(fd, 200u16, std.bytes.Bytes.into_str_lossy(move out))
                 }
                 return send_error_json(fd, 404u16, "not_found", "torrent not found")
@@ -1284,12 +1336,13 @@ pub fn dispatch_http(
                 let snap = std.sync.Shared.with_mutex(handle.shared, { mut st => st.snapshot.clone() })
                 if lookup_torrent(snap, id_key) is .Some(idx) {
                     let t = snap.torrents[idx]
+                    let media_base = ensure_local_http_url(ctx, want_local_http, local_http_port)
                     let m3u = std.bytes.Bytes.with_capacity(256u64)
                     m3u.push_str("#EXTM3U\n")
                     for i in 0u64..t.files.len() {
                         if t.files[i].is_video || t.files[i].is_audio {
                             m3u.push_str("#EXTINF:-1,${t.files[i].name}\n")
-                            m3u.push_str("${ctx.base_url}/api/v1/torrents/${t.info_hash_hex}/stream/${t.files[i].index}\n")
+                            m3u.push_str("$media_base/api/v1/torrents/${t.info_hash_hex}/stream/${t.files[i].index}\n")
                         }
                     }
                     return send_response(fd, 200u16, "OK", "audio/x-mpegurl; charset=utf-8", "", m3u)
@@ -1388,11 +1441,7 @@ pub fn dispatch_http(
                     })
                 }
                 let use_direct_file = t.finished && (std.sys.Fs.exists(f.full_path) ?? false)
-                let eff_base = if use_direct_file {
-                    ctx.base_url.clone()
-                } else {
-                    ensure_local_http_url(ctx, want_local_http, local_http_port)
-                }
+                let eff_base = ensure_local_http_url(ctx, want_local_http, local_http_port)
                 let stream_url = if !eff_base.is_empty() {
                     "$eff_base/api/v1/torrents/${t.info_hash_hex}/stream/${f.index}"
                 } else {
@@ -1461,7 +1510,8 @@ pub fn dispatch_http(
                 let snap = std.sync.Shared.with_mutex(handle.shared, { mut st => st.snapshot.clone() })
                 if lookup_torrent(snap, ih.to_hex()) is .Some(idx) {
                     let out = std.bytes.Bytes.with_capacity(512u64)
-                    push_torrent_json(mut out, snap.torrents[idx], ctx.base_url, true)
+                    let media_base = ensure_local_http_url(ctx, want_local_http, local_http_port)
+                    push_torrent_json(mut out, snap.torrents[idx], media_base, true)
                     return send_json(fd, 200u16, std.bytes.Bytes.into_str_lossy(move out))
                 }
                 return send_json(fd, 200u16, "{\"ok\":true}")
@@ -1498,7 +1548,7 @@ pub fn dispatch_http(
         let cfg = std.sync.Shared.with_mutex(handle.shared, { mut st => st.config.clone() })
         let keys = [
             "download_dir", "api_bind", "listen_port", "enable_tcp", "enable_utp",
-            "enable_dht", "enable_lsd", "enable_upnp", "bind_interface",
+            "enable_dht", "enable_lsd", "enable_upnp",
             "peer_connect_timeout_ms", "peer_read_write_timeout_ms", "peer_request_window",
             "max_peers_per_torrent", "max_peers_total", "download_limit_bps", "upload_limit_bps",
             "concurrent_init_limit", "worker_threads", "auto_inject_trackers",
@@ -1515,6 +1565,21 @@ pub fn dispatch_http(
                 torr.config.apply_kv_with_home(mut cfg, k, sv, ctx.home_dir)
             } else if json_u64_field(req.body, k) is .Some(nv) {
                 torr.config.apply_kv_with_home(mut cfg, k, "$nv", ctx.home_dir)
+            }
+        }
+        if json_has_field(req.body, "bind_interface") {
+            if json_is_null(req.body, "bind_interface") {
+                cfg.bind_interface = .None
+            } else if json_str_field(req.body, "bind_interface") is .Some(bi_val) {
+                if bi_val.is_empty() {
+                    cfg.bind_interface = .None
+                } else if !torr.sys.validate_bind_interface(.Some(bi_val.clone())) {
+                    return send_error_json(fd, 400u16, "bad_request", "bind_interface is not available")
+                } else {
+                    cfg.bind_interface = .Some(move bi_val)
+                }
+            } else {
+                return send_error_json(fd, 400u16, "bad_request", "bind_interface is not available")
             }
         }
         handle.send_cmd(torr.engine.EngineCmd.UpdateConfig { config: cfg.clone() })
@@ -1623,6 +1688,9 @@ pub fn exec_cast_play(
 
     // Reserve a unique session token upfront so concurrent calls never clobber a newer session!
     let token = torr.cast.make_session_token()
+    if token.is_empty() {
+        return .Err("random source unavailable")
+    }
     let prev_sess = std.sync.Shared.with_mutex(cast_state, { mut s =>
         let old = s.clone()
         s.token = token.clone()
@@ -1998,10 +2066,112 @@ pub fn serve_connection(
         if stopping {
             break
         }
-        let .Some(req) = read_http_request(client_fd, mut rx, stop_flag) else { break }
+        let .Some(req) = read_http_request(client_fd, mut rx, stop_flag, MAX_REQ_BODY) else { break }
         let want_close = torr.sys.ascii_lower(req.headers.get_view("connection") ?? "").contains("close")
         let keep_open = dispatch_http(client_fd, req, ctx, handle, cast_state, want_local_http, local_http_port, want_cast_srv, stop_flag)
         if !keep_open || want_close {
+            break
+        }
+    }
+}
+
+priv fn serve_media_connection(
+    move client_fd: std.os.Fd,
+    ctx: ServerContext,
+    move handle: torr.engine.EngineHandle,
+    move want_local_http: std.sync.Shared<std.sync.Atomic<bool>>,
+    move local_http_port: std.sync.Shared<std.sync.Atomic<u64>>,
+    move stop_flag: std.sync.Shared<std.sync.Atomic<bool>>,
+) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Process, std.os.Libc, torr.sys.OsExt } {
+    defer std.sys.Net.close_quiet(move client_fd)
+    defer torr.engine.EngineHandle.release(move handle)
+    defer std.sync.Shared.release_atomic(move want_local_http)
+    defer std.sync.Shared.release_atomic(move local_http_port)
+    defer std.sync.Shared.release_atomic(move stop_flag)
+
+    torr.sys.tune_tcp_socket(client_fd.borrow().raw_fd(), 262144i32, 4194304i32)
+    let rx = std.bytes.Bytes.with_capacity(16384u64)
+    loop {
+        let stopping = stop_flag.with { a => a.load(std.sync.Ordering.Acquire) }
+        if stopping {
+            break
+        }
+        let .Some(req) = read_http_request(client_fd, mut rx, stop_flag, 0u64) else { break }
+        let want_close = torr.sys.ascii_lower(req.headers.get_view("connection") ?? "").contains("close")
+        if req.method != "GET" && req.method != "HEAD" {
+            let _ = send_error_json(client_fd, 405u16, "method_not_allowed", "method not allowed")
+            break
+        }
+        if ctx.media_token.is_empty() {
+            let _ = send_error_json(client_fd, 404u16, "not_found", "not found")
+            break
+        }
+        let prefix = "/${ctx.media_token}/"
+        if !req.path.starts_with(prefix) {
+            let _ = send_error_json(client_fd, 404u16, "not_found", "not found")
+            break
+        }
+        let rest = req.path[prefix.len()..req.path.len()].clone()
+        let segs = rest.split("/")
+        if segs.len() < 5u64 || segs[0] != "api" || segs[1] != "v1" || segs[2] != "torrents" {
+            let _ = send_error_json(client_fd, 404u16, "not_found", "not found")
+            break
+        }
+        let id_key = segs[3]
+        let act = segs[4]
+        if act == "stream" || act == "remux" || (act == "playlist.m3u" && segs.len() == 5u64) {
+            want_local_http.with { a => a.store(true, std.sync.Ordering.Release) }
+        }
+        if act == "stream" {
+            let fi_opt: Option<u64> = if segs.len() >= 6u64 && !segs[5].is_empty() {
+                try { Option<u64>.Some(std.num.parse_u64(segs[5])?) } catch { _ => Option<u64>.None }
+            } else {
+                Option<u64>.None
+            }
+            let rh = req.headers.lookup("range")
+            let keep = serve_file_stream(client_fd, handle, id_key, fi_opt, req.method == "HEAD", rh)
+            if !keep || want_close {
+                break
+            }
+        } else if act == "remux" {
+            let fi_opt: Option<u64> = if segs.len() >= 6u64 && !segs[5].is_empty() {
+                try { Option<u64>.Some(std.num.parse_u64(segs[5])?) } catch { _ => Option<u64>.None }
+            } else {
+                Option<u64>.None
+            }
+            let start_s = query_param(req.query, "start")
+            let keep = serve_remux(client_fd, ctx, handle, want_local_http, local_http_port, id_key, fi_opt, start_s, req.method == "HEAD")
+            if !keep || want_close {
+                break
+            }
+        } else if act == "playlist.m3u" && segs.len() == 5u64 {
+            let snap = std.sync.Shared.with_mutex(handle.shared, { mut st => st.snapshot.clone() })
+            if lookup_torrent(snap, id_key) is .Some(idx) {
+                let t = snap.torrents[idx]
+                let media_base = ensure_local_http_url(ctx, want_local_http, local_http_port)
+                let m3u = std.bytes.Bytes.with_capacity(256u64)
+                m3u.push_str("#EXTM3U\n")
+                for i in 0u64..t.files.len() {
+                    if t.files[i].is_video || t.files[i].is_audio {
+                        m3u.push_str("#EXTINF:-1,${t.files[i].name}\n")
+                        m3u.push_str("$media_base/api/v1/torrents/${t.info_hash_hex}/stream/${t.files[i].index}\n")
+                    }
+                }
+                let keep = if req.method == "HEAD" {
+                    let hdr = "HTTP/1.1 200 OK\r\nContent-Type: audio/x-mpegurl; charset=utf-8\r\nContent-Length: ${m3u.len()}\r\nConnection: keep-alive\r\n\r\n"
+                    write_all_sock(client_fd, hdr)
+                } else {
+                    send_response(client_fd, 200u16, "OK", "audio/x-mpegurl; charset=utf-8", "", m3u)
+                }
+                if !keep || want_close {
+                    break
+                }
+            } else {
+                let _ = send_error_json(client_fd, 404u16, "not_found", "torrent not found")
+                break
+            }
+        } else {
+            let _ = send_error_json(client_fd, 404u16, "not_found", "not found")
             break
         }
     }
@@ -2016,14 +2186,26 @@ pub fn run_daemon(config_path: str, config: torr.config.Config, loopback_only: b
     std.sys.Fs.make_dir_all(config.download_dir)?
 
     let home_dir = std.sys.Env.var("HOME") ?? ""
-    let sock_path = if loopback_only { "" } else { torr.sys.default_sock_path(home_dir) }
+    let sock_path = torr.sys.default_sock_path(home_dir)
+    if sock_path.is_empty() {
+        std.sys.Stdio.eprintln("control socket unavailable: HOME is not set")
+        return
+    }
     let unix_raw: i32 = -1i32
     if !sock_path.is_empty() {
         let sdir = try { std.path.parent(sock_path)? } catch { _ => "" }
         if !sdir.is_empty() {
             let _ = try { std.sys.Fs.make_dir_all(sdir)?; true } catch { _ => false }
+            if !torr.sys.make_private_dir(sdir) {
+                std.sys.Stdio.eprintln("control socket directory is not private: $sdir")
+                return
+            }
         }
         unix_raw = torr.sys.unix_listen_path(sock_path)
+        if unix_raw < 0i32 {
+            std.sys.Stdio.eprintln("could not open control socket: $sock_path")
+            return
+        }
     }
     defer {
         if unix_raw >= 0i32 {
@@ -2035,22 +2217,14 @@ pub fn run_daemon(config_path: str, config: torr.config.Config, loopback_only: b
         }
     }
 
-    // Only bind TCP HTTP at startup when `--http` or `--loopback` (benchmarks) is explicitly requested!
     let http_raw: i32 = -1i32
     let actual_http_port: u16 = 0u16
     let effective_bind = ""
     let base_url = ""
-    if enable_http || loopback_only {
-        let hp = torr.sys.parse_host_port(config.api_bind, 7878u16) ?? torr.sys.HostPort { host: "127.0.0.1", port: 7878u16 }
-        let bind_ip = torr.sys.parse_ipv4(hp.host) ?? 2130706433u32
-        let http_addr = std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(bind_ip), hp.port)
-        let http_listener = std.sys.Net.listen(http_addr, std.sys.ListenOptions { reuse_addr: true, backlog: 128i32 })?
-        actual_http_port = try { std.sys.Net.local_port(http_listener)? } catch { _ => hp.port }
-        let _ = try { std.sys.Net.set_nonblocking(http_listener, true)?; true } catch { _ => false }
-        http_raw = std.os.into_raw(move http_listener)
-        let http_ip_str = torr.sys.format_ipv4(bind_ip)
-        effective_bind = "$http_ip_str:$actual_http_port"
-        base_url = "http://$effective_bind"
+    let media_token = try { std.enc.hex_str(std.sys.Random.bytes(32u64)?) } catch { _ => "" }
+    if media_token.len() < 32u64 {
+        std.sys.Stdio.eprintln("random source unavailable for media token")
+        return
     }
 
     let ui_html = if enable_http { load_ui_html(home_dir) } else { "" }
@@ -2062,9 +2236,10 @@ pub fn run_daemon(config_path: str, config: torr.config.Config, loopback_only: b
         base_url: base_url.clone(),
         effective_bind: effective_bind.clone(),
         sock_path: sock_path.clone(),
-        http_enabled: enable_http || loopback_only,
+        http_enabled: false,
         loopback_only,
         api_token: .None,
+        media_token,
         ui_html: move ui_html,
         ffmpeg_path: move ffmpeg_path,
         ffprobe_path: move ffprobe_path,
@@ -2083,7 +2258,7 @@ pub fn run_daemon(config_path: str, config: torr.config.Config, loopback_only: b
     // Set up BitTorrent reactor (bind incoming BT listener lazily on first torrent when !loopback_only!)
     let now0 = std.perf.now_ns()
     let (lfd, lport) = if loopback_only {
-        torr.engine.open_bt_listener(config.listen_port, true)
+        torr.engine.open_bt_listener(config.listen_port, true, config.bind_interface.clone())
     } else {
         (-1i32, 0u16)
     }
@@ -2217,10 +2392,12 @@ pub fn run_daemon(config_path: str, config: torr.config.Config, loopback_only: b
                                 let d_rx = drx.share()
                                 let c_tx = cmd_tx.share()
                                 let wk = waker.share()
+                                let sf_d = stop_flag.share()
                                 defer std.sync.Receiver.release(move d_rx)
                                 defer std.sync.Sink.release(move c_tx)
                                 defer std.sys.Waker.release(move wk)
-                                torr.engine.run_discovery_worker(d_rx, c_tx, wk)
+                                defer std.sync.Shared.release_atomic(move sf_d)
+                                torr.engine.run_discovery_worker(d_rx, c_tx, wk, sf_d)
                             }
 
                             // On-demand LAN Cast media server (binds 0.0.0.0:0 ONLY while casting!)
@@ -2229,12 +2406,14 @@ pub fn run_daemon(config_path: str, config: torr.config.Config, loopback_only: b
                                 let lhp = local_http_port.share()
                                 let wcs = want_cast_srv.share()
                                 let sf_c = stop_flag.share()
+                                let sh_c = shared.share()
                                 defer std.sync.Shared.release_mutex(move cs)
                                 defer std.sync.Shared.release_atomic(move lhp)
                                 defer std.sync.Shared.release_atomic(move wcs)
                                 defer std.sync.Shared.release_atomic(move sf_c)
+                                defer std.sync.Shared.release_mutex(move sh_c)
                                 if !loopback_only {
-                                    torr.cast.run_cast_http_server(cs, lhp, wcs, sf_c)
+                                    torr.cast.run_cast_http_server(cs, lhp, wcs, sf_c, sh_c)
                                 }
                             }
 
@@ -2315,7 +2494,7 @@ priv fn run_http_server(
         let _ = try { std.sys.Poll.register(mut accept_poll, unix_raw, std.sys.Token { raw: 12u64 }, std.sys.Interest.of(.Readable))?; true } catch { _ => false }
     }
 
-    let conn_ch = std.sync.Channel.new<i32>(64u64)
+    let conn_ch = std.sync.Channel.new<PendingConn>(64u64)
     defer std.sync.Channel.release(move conn_ch)
     let conn_tx = conn_ch.sink()
     defer std.sync.Sink.release(move conn_tx)
@@ -2380,35 +2559,56 @@ priv fn run_http_server(
             }
 
             let evs: Vec<std.sys.PollEvent> = Vec.with_capacity(16u64)
+            let media_idle_ns: u64 = 2_000_000_000u64
+            let last_media_ns: u64 = std.perf.now_ns()
             loop {
                 let stopping = stop_flag.with { a => a.load(std.sync.Ordering.Acquire) }
                 if stopping {
                     break
                 }
-                // Lazily open an ephemeral loopback HTTP port (127.0.0.1:0) ONLY when an unfinished stream requests it!
-                if http_raw < 0i32 && (want_local_http.with { a => a.load(std.sync.Ordering.Acquire) }) {
-                    let laddr = std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(2130706433u32), 0u16)
-                    let lopt: Option<std.os.Fd> = try {
-                        Option<std.os.Fd>.Some(std.sys.Net.listen(laddr, std.sys.ListenOptions { reuse_addr: true, backlog: 64i32 })?)
-                    } catch { _ => Option<std.os.Fd>.None }
-                    match move lopt {
-                        .Some(lfd) => {
-                            let eport = try { std.sys.Net.local_port(lfd)? } catch { _ => 0u16 }
-                            let _ = try { std.sys.Net.set_nonblocking(lfd, true)?; true } catch { _ => false }
-                            let raw_l = std.os.into_raw(move lfd)
-                            let reg_ok = try {
-                                std.sys.Poll.register(mut accept_poll, raw_l, std.sys.Token { raw: 10u64 }, std.sys.Interest.of(.Readable))?
-                                true
-                            } catch { _ => false }
-                            if reg_ok && eport > 0u16 {
-                                http_raw = raw_l
-                                local_http_port.with { a => a.store(eport.to_u64(), std.sync.Ordering.Release) }
-                            } else {
-                                let f = std.os.from_raw(raw_l)
-                                std.sys.Net.close_quiet(move f)
-                            }
-                        },
-                        .None => (),
+                let now_loop = std.perf.now_ns()
+                let want_open = want_local_http.with { a => a.load(std.sync.Ordering.Acquire) }
+                if want_open {
+                    want_local_http.with { a => a.store(false, std.sync.Ordering.Release) }
+                    last_media_ns = now_loop
+                    if http_raw < 0i32 {
+                        let laddr = std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(2130706433u32), 0u16)
+                        let lopt: Option<std.os.Fd> = try {
+                            Option<std.os.Fd>.Some(std.sys.Net.listen(laddr, std.sys.ListenOptions { reuse_addr: true, backlog: 64i32 })?)
+                        } catch { _ => Option<std.os.Fd>.None }
+                        match move lopt {
+                            .Some(lfd) => {
+                                let eport = try { std.sys.Net.local_port(lfd)? } catch { _ => 0u16 }
+                                let _ = try { std.sys.Net.set_nonblocking(lfd, true)?; true } catch { _ => false }
+                                let raw_l = std.os.into_raw(move lfd)
+                                let reg_ok = try {
+                                    std.sys.Poll.register(mut accept_poll, raw_l, std.sys.Token { raw: 10u64 }, std.sys.Interest.of(.Readable))?
+                                    true
+                                } catch { _ => false }
+                                if reg_ok && eport > 0u16 {
+                                    http_raw = raw_l
+                                    local_http_port.with { a => a.store(eport.to_u64(), std.sync.Ordering.Release) }
+                                } else {
+                                    let f = std.os.from_raw(raw_l)
+                                    std.sys.Net.close_quiet(move f)
+                                }
+                            },
+                            .None => (),
+                        }
+                    }
+                }
+                let active_streams_now = std.sync.Shared.with_mutex(shared, { mut st => st.active_streams })
+                if active_streams_now > 0u64 {
+                    last_media_ns = now_loop
+                }
+                if http_raw >= 0i32 && active_streams_now == 0u64 && now_loop >= last_media_ns + media_idle_ns {
+                    let still_want = want_local_http.with { a => a.load(std.sync.Ordering.Acquire) }
+                    if !still_want {
+                        std.sys.Poll.deregister(mut accept_poll, http_raw) ?? ()
+                        let f = std.os.from_raw(http_raw)
+                        std.sys.Net.close_quiet(move f)
+                        http_raw = -1i32
+                        local_http_port.with { a => a.store(0u64, std.sync.Ordering.Release) }
                     }
                 }
 
@@ -2424,7 +2624,7 @@ priv fn run_http_server(
                         loop {
                             let raw_c = torr.sys.OsExt.unix_accept_nb(unix_raw)
                             if raw_c < 0i32 { break }
-                            match conn_tx.try_send(raw_c) {
+                            match conn_tx.try_send(PendingConn { fd: raw_c, media: false }) {
                                 .Ok(_) => (),
                                 .Err(_) => {
                                     let f = std.os.from_raw(raw_c)
@@ -2444,7 +2644,7 @@ priv fn run_http_server(
                             let .Some(cfd) = copt else { break }
                             let _ = try { std.sys.Net.set_nonblocking(cfd, false)?; true } catch { _ => false }
                             let raw_c = std.os.into_raw(move cfd)
-                            match conn_tx.try_send(raw_c) {
+                            match conn_tx.try_send(PendingConn { fd: raw_c, media: true }) {
                                 .Ok(_) => (),
                                 .Err(_) => {
                                     let f = std.os.from_raw(raw_c)
@@ -2475,7 +2675,7 @@ priv fn run_http_server(
 }
 
 priv fn http_worker_loop(
-    rx: std.sync.Receiver<i32>,
+    rx: std.sync.Receiver<PendingConn>,
     ctx: ServerContext,
     handle: torr.engine.EngineHandle,
     cast_state: std.sync.Shared<std.sync.Mutex<torr.cast.CastSession>>,
@@ -2485,15 +2685,19 @@ priv fn http_worker_loop(
     stop_flag: std.sync.Shared<std.sync.Atomic<bool>>,
 ) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Process, std.os.Libc, torr.sys.OsExt } {
     loop {
-        let raw_c = try { rx.recv()? } catch { _ => break }
-        let cfd = std.os.from_raw(raw_c)
+        let pc = try { rx.recv()? } catch { _ => break }
+        let cfd = std.os.from_raw(pc.fd)
         let hd = handle.share()
-        let cs = cast_state.share()
         let wlh = want_local_http.share()
         let lhp = local_http_port.share()
-        let wcs = want_cast_srv.share()
         let sf = stop_flag.share()
-        serve_connection(move cfd, ctx, move hd, move cs, move wlh, move lhp, move wcs, move sf)
+        if pc.media {
+            serve_media_connection(move cfd, ctx, move hd, move wlh, move lhp, move sf)
+        } else {
+            let cs = cast_state.share()
+            let wcs = want_cast_srv.share()
+            serve_connection(move cfd, ctx, move hd, move cs, move wlh, move lhp, move wcs, move sf)
+        }
     }
 }
 

@@ -218,6 +218,9 @@ pub struct PeerExtInfo {
 }
 
 pub fn parse_ext_handshake(payload: [u8]) -> Option<PeerExtInfo> {
+    if payload.len() > 65536u64 {
+        return .None
+    }
     let node = try { torr.bencode.parse(payload)? } catch { _ => return .None }
     let ut_meta: u8 = 0u8
     let ut_pex: u8 = 0u8
@@ -238,7 +241,7 @@ pub fn parse_ext_handshake(payload: [u8]) -> Option<PeerExtInfo> {
     let meta_sz: u64 = 0u64
     if node.dict_get("metadata_size") is .Some(v) {
         let s = v.as_int() ?? 0i64
-        if s > 0i64 && s.to_u64() <= torr.metainfo.MAX_TORRENT_FILE {
+        if s > 0i64 && s.to_u64() <= torr.metainfo.MAX_METADATA_SIZE {
             meta_sz = s.to_u64()
         }
     }
@@ -261,18 +264,24 @@ pub struct UtMetaMsg {
 }
 
 pub fn parse_ut_metadata(payload: [u8]) -> Option<UtMetaMsg> {
+    if payload.len() > 65536u64 {
+        return .None
+    }
     let (node, after) = try { torr.bencode.parse_prefix(payload, 0u64)? } catch { _ => return .None }
     let .Some(mt_node) = node.dict_get("msg_type") else { return .None }
     let .Some(mt) = mt_node.as_int() else { return .None }
     let .Some(p_node) = node.dict_get("piece") else { return .None }
     let .Some(p) = p_node.as_int() else { return .None }
-    if mt < 0i64 || mt > 2i64 || p < 0i64 {
+    if mt < 0i64 || mt > 2i64 || p < 0i64 || p > 4294967295i64 {
         return .None
     }
     let total_size: u64 = 0u64
     if node.dict_get("total_size") is .Some(ts) {
         let v = ts.as_int() ?? 0i64
         if v > 0i64 {
+            if v.to_u64() > torr.metainfo.MAX_METADATA_SIZE {
+                return .None
+            }
             total_size = v.to_u64()
         }
     }
@@ -294,7 +303,7 @@ pub struct CompactPeer {
 /// Parse BEP 23 / BEP 11 compact IPv4 peers (6 bytes each: 4-byte IP + 2-byte big-endian port).
 pub fn parse_compact_peers_v4(data: [u8]) -> Vec<CompactPeer> {
     let out: Vec<CompactPeer> = []
-    let count = data.len() / 6u64
+    let count = std.num.min(data.len() / 6u64, 512u64)
     for i in 0u64..count {
         let off = i * 6u64
         let ip = torr.sys.read_u32_be(data, off)
@@ -308,6 +317,9 @@ pub fn parse_compact_peers_v4(data: [u8]) -> Vec<CompactPeer> {
 
 /// Parse BEP 11 `ut_pex` payload and return newly added compact IPv4 peers.
 pub fn parse_ut_pex(payload: [u8]) -> Vec<CompactPeer> {
+    if payload.len() > 65536u64 {
+        return []
+    }
     let node = try { torr.bencode.parse(payload)? } catch { _ => return [] }
     if node.dict_get("added") is .Some(added) {
         if added.as_bytes() is .Some(bs) {

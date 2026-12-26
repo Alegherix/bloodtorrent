@@ -1,0 +1,25 @@
+#!/bin/bash
+# usage: shoot NAME WIDTH HEIGHT [step...]  sizes in logical px at SCALE (default 1.25)
+# steps: click:X,Y (logical), mouse:"...", key:x, shot:file, sleep:s
+A=$(dirname "$(readlink -f "$0")"); ROOT=$(readlink -f "$A/.."); n=$1
+scale=${SCALE:-1.25}
+pw=$(awk "BEGIN{print int(($2*$scale+3.9)/4)*4}"); ph=$(awk "BEGIN{print int($3*$scale+0.5)}"); shift 3
+since=$(date '+%F %T'); H=$A/session/hidden; started=0
+cleanup() { [ "$started" = 0 ] || $H stop "$n" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+$H start "$n" --wayland --size ${pw}x${ph} --standin "${STANDIN:-populated}" -- "${BIN:-$ROOT/out/bloodtorrent-gui}" >/dev/null || exit 1
+started=1
+$H resize "$n" $pw $ph $scale; sleep "${START:-3}"
+for s in "$@"; do case $s in
+  click:*) xy=${s#click:}; x=${xy%,*}; y=${xy#*,}; px=$(awk "BEGIN{print int($x*$scale+0.5)}"); py=$(awk "BEGIN{print int($y*$scale+0.5)}"); $H mouse "$n" move "$px" "$py" click; sleep 0.2 ;;
+  key:*) $H key "$n" ${s#key:}; sleep 0.15 ;;
+  mouse:*) $H mouse "$n" ${s#mouse:} ;;
+  shot:*) p=${s#shot:}; case $p in /*) ;; *) p="$PWD/$p" ;; esac; sleep 0.4; $H shot "$n" "$p" ;;
+  sleep:*) sleep ${s#sleep:} ;;
+  *) echo "unknown step: $s" >&2; exit 2 ;;
+esac; done
+lines=$($H log "$n" || true)
+$H stop "$n" >/dev/null || true
+started=0
+[ -z "$lines" ] || echo "$lines"
+coredumpctl list --since "$since" 2>&1 | tail -3

@@ -236,6 +236,9 @@ priv fn read_varint(data: [u8], mut pos: u64) -> Option<u64> {
     while pos < data.len() && shift < 64u64 {
         let b = data[pos]
         pos += 1u64
+        if shift == 63u64 && (b & 0x7Eu8) != 0u8 {
+            return .None
+        }
         acc = acc | ((b & 0x7Fu8).to_u64() << shift)
         if (b & 0x80u8) == 0u8 {
             return .Some(acc)
@@ -257,21 +260,23 @@ pub fn decode_cast_message(data: [u8]) -> Option<CastMessage> {
         let field = tag >> 3u64
         let wire = tag & 7u64
         if wire == 0u64 {
+            if pos >= data.len() { return .None }
             let .Some(_) = read_varint(data, mut pos) else { return .None }
         } else if wire == 1u64 {
-            if pos + 8u64 > data.len() { return .None }
+            if data.len() - pos < 8u64 { return .None }
             pos += 8u64
         } else if wire == 2u64 {
             let .Some(slen) = read_varint(data, mut pos) else { return .None }
-            if pos + slen > data.len() { return .None }
-            let slice = data[pos..(pos + slen)]
-            pos += slen
+            if pos > data.len() || slen > data.len() - pos { return .None }
+            let end = pos + slen
+            let slice = data[pos..end]
+            pos = end
             if field == 2u64 { src = std.text.from_utf8_lossy(slice) }
             else if field == 3u64 { dst = std.text.from_utf8_lossy(slice) }
             else if field == 4u64 { ns = std.text.from_utf8_lossy(slice) }
             else if field == 6u64 { payload = std.text.from_utf8_lossy(slice) }
         } else if wire == 5u64 {
-            if pos + 4u64 > data.len() { return .None }
+            if data.len() - pos < 4u64 { return .None }
             pos += 4u64
         } else {
             return .None
@@ -389,7 +394,11 @@ priv fn parse_media_status(payload: str) -> Option<MediaStatusInfo> {
     let dur: f64 = try { s0.field("media")?.field("duration")?.as_f64()? } catch { _ => 0.0 }
     let active_sub: Option<u32> = try {
         let tid = s0.field("activeTrackIds")?.index(0u64)?.as_u64()?
-        Option<u32>.Some(tid.to_u32())
+        if tid > 4294967295u64 {
+            Option<u32>.None
+        } else {
+            Option<u32>.Some(tid.to_u32())
+        }
     } catch {
         _ => Option<u32>.None,
     }
@@ -739,7 +748,8 @@ pub fn discover_devices(timeout_ms: i32) -> Vec<CastDevice> needs { torr.sys.OsE
         let name = try { elem.field("name")?.as_str()? } catch { _ => "" }
         let model = try { elem.field("model")?.as_str()? } catch { _ => "" }
         let ip = try { elem.field("ip")?.as_str()? } catch { _ => "" }
-        let port = (try { elem.field("port")?.as_u64()? } catch { _ => 8009u64 }).to_u16()
+        let port_raw = try { elem.field("port")?.as_u64()? } catch { _ => 8009u64 }
+        let port = if port_raw > 0u64 && port_raw <= 65535u64 { port_raw.to_u16() } else { 8009u16 }
         let status = try { elem.field("status")?.as_str()? } catch { _ => "" }
         let busy = try { elem.field("busy")?.as_bool()? } catch { _ => false }
         if !ip.is_empty() {
@@ -835,7 +845,8 @@ pub fn probe_media_file(ffprobe_path: str, path: str) -> MediaProbe needs { std.
                 }
             } else if ctype == "audio" && acodec.is_empty() {
                 acodec = move cname
-                ach = (try { s.field("channels")?.as_u64()? } catch { _ => 2u64 }).to_u32()
+                let ch_raw = try { s.field("channels")?.as_u64()? } catch { _ => 2u64 }
+                ach = if ch_raw <= 4294967295u64 { ch_raw.to_u32() } else { 2u32 }
             } else if ctype == "subtitle" {
                 let is_text = cname == "subrip" || cname == "ass" || cname == "ssa" || cname == "webvtt" || cname == "mov_text" || cname == "srt"
                 if is_text && s_idx.len() < 48u64 {
@@ -1391,12 +1402,7 @@ pub fn load_resume_pos(download_dir: str, source_key: str) -> f64 needs { std.sy
 }
 
 pub fn make_session_token() -> str needs { std.sys.Random } {
-    let raw = try { std.sys.Random.bytes(16u64)? } catch {
-        _ => {
-            let n = std.perf.now_ns()
-            return std.enc.hex_str(std.crypto.sha1("$n"))[0..32].clone()
-        },
-    }
+    let raw = try { std.sys.Random.bytes(16u64)? } catch { _ => return "" }
     std.enc.hex_str(raw)
 }
 
@@ -1407,10 +1413,30 @@ pub fn make_session_token() -> str needs { std.sys.Random } {
 const CORS_HEADERS: str = "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, HEAD, OPTIONS\r\nAccess-Control-Allow-Headers: Range, Content-Type, Origin, Accept\r\nAccess-Control-Expose-Headers: Content-Length, Content-Range, Accept-Ranges\r\n"
 
 /// Open the LAN-reachable Cast HTTP media listener on `0.0.0.0:0` (ephemeral port).
-pub fn open_cast_listener() -> (i32, u16) needs { std.sys.Net } {
+pub fn open_cast_listener(bind_interface: Option<str>) -> (i32, u16) needs { std.sys.Net, std.os.Libc, torr.sys.OsExt } {
     let addr = std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(0u32), 0u16)
-    let lfd = try { std.sys.Net.listen(addr, std.sys.ListenOptions { reuse_addr: true, backlog: 32i32 })? } catch {
-        _ => return (-1i32, 0u16),
+    let fd_opt: Option<std.os.Fd> = try {
+        Option<std.os.Fd>.Some(std.sys.Net.socket(.V4, .Stream)?)
+    } catch {
+        _ => Option<std.os.Fd>.None,
+    }
+    let .Some(lfd) = fd_opt else { return (-1i32, 0u16) }
+    let raw_fd = lfd.borrow().raw_fd()
+    let reuse = std.os.SockOpt { value: 1i32 }
+    let _ = try { std.os.Libc.setsockopt(raw_fd, std.os.SOL_SOCKET, std.os.SO_REUSEADDR, reuse, 4u32)?; 0i32 } catch { _ => 0i32 }
+    if !torr.sys.apply_bind_interface(raw_fd, bind_interface) {
+        std.sys.Net.close_quiet(move lfd)
+        return (-1i32, 0u16)
+    }
+    let bind_ok = try { std.sys.Net.bind(lfd, addr)?; true } catch { _ => false }
+    if !bind_ok {
+        std.sys.Net.close_quiet(move lfd)
+        return (-1i32, 0u16)
+    }
+    let listen_ok = try { let _ = std.os.Libc.listen(raw_fd, 32i32)?; true } catch { _ => false }
+    if !listen_ok {
+        std.sys.Net.close_quiet(move lfd)
+        return (-1i32, 0u16)
     }
     let port = try { std.sys.Net.local_port(lfd)? } catch { _ => 0u16 }
     let _ = try { std.sys.Net.set_nonblocking(lfd, true)?; true } catch { _ => false }
@@ -1522,15 +1548,9 @@ priv fn serve_cast_conn(
     loop {
         let stopping = stop_flag.with { a => a.load(std.sync.Ordering.Acquire) }
         if stopping { break }
-        let .Some(req) = torr.http.read_http_request(cfd, mut rx, stop_flag) else { break }
+        let .Some(req) = torr.http.read_http_request(cfd, mut rx, stop_flag, 0u64) else { break }
         let want_close = torr.sys.ascii_lower(req.headers.get_view("connection") ?? "").contains("close")
-
-        if req.method == "OPTIONS" {
-            let resp = "HTTP/1.1 204 No Content\r\n${CORS_HEADERS}Content-Length: 0\r\nConnection: keep-alive\r\n\r\n"
-            if !torr.http.write_all_sock(cfd, resp) || want_close { break }
-            continue
-        }
-        if req.method != "GET" && req.method != "HEAD" {
+        if req.method != "GET" && req.method != "HEAD" && req.method != "OPTIONS" {
             let _ = torr.http.send_response(cfd, 405u16, "Method Not Allowed", "text/plain", CORS_HEADERS, b"method not allowed")
             break
         }
@@ -1557,11 +1577,17 @@ priv fn serve_cast_conn(
             let _ = torr.http.send_response(cfd, 404u16, "Not Found", "text/plain", CORS_HEADERS, b"session not active")
             break
         }
+        if req.method == "OPTIONS" {
+            let resp = "HTTP/1.1 204 No Content\r\n${CORS_HEADERS}Content-Length: 0\r\nConnection: keep-alive\r\n\r\n"
+            if !torr.http.write_all_sock(cfd, resp) || want_close { break }
+            continue
+        }
 
         // Subtitle track `/cast/<token>/sub-<id>.vtt`
         if asset.starts_with("sub-") && asset.ends_with(".vtt") {
             let id_s = asset[4..(asset.len() - 4u64)].clone()
-            let sid = (try { std.num.parse_u64(id_s)? } catch { _ => 0u64 }).to_u32()
+            let sid_raw = try { std.num.parse_u64(id_s)? } catch { _ => 0u64 }
+            let sid = if sid_raw > 4294967295u64 { 4294967295u32 } else { sid_raw.to_u32() }
             let vtt_path_opt: Option<str> = .None
             for i in 0u64..sess.subtitles.len() {
                 if sess.subtitles[i].id == sid {
@@ -1691,7 +1717,8 @@ pub fn run_cast_http_server(
     local_http_port: std.sync.Shared<std.sync.Atomic<u64>>,
     want_cast_srv: std.sync.Shared<std.sync.Atomic<bool>>,
     stop_flag: std.sync.Shared<std.sync.Atomic<bool>>,
-) needs { std.sys.Fs, std.sys.Poll, std.sys.Net, std.sys.Clock, std.tasks.Tasks, std.os.Libc } {
+    shared: std.sync.Shared<std.sync.Mutex<torr.engine.SharedState>>,
+) needs { std.sys.Fs, std.sys.Poll, std.sys.Net, std.sys.Clock, std.tasks.Tasks, std.os.Libc, torr.sys.OsExt } {
     let apoll = try { std.sys.Poll.open()? } catch { _ => return }
     defer { std.sys.Poll.close(mut apoll) ?? () }
 
@@ -1798,7 +1825,8 @@ pub fn run_cast_http_server(
                 if stopping { break }
                 let want = want_cast_srv.with { a => a.load(std.sync.Ordering.Acquire) }
                 if want && cast_raw < 0i32 {
-                    let (cfd_raw, cport) = open_cast_listener()
+                    let bi = std.sync.Shared.with_mutex(shared, { mut st => st.config.bind_interface.clone() })
+                    let (cfd_raw, cport) = open_cast_listener(bi)
                     if cfd_raw >= 0i32 {
                         let ok = try {
                             std.sys.Poll.register(mut apoll, cfd_raw, std.sys.Token { raw: 20u64 }, std.sys.Interest.of(.Readable))?

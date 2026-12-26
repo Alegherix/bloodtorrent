@@ -159,9 +159,9 @@ pub fn scan_library(download_dir: str) -> Vec<CatalogEntry> needs { std.sys.Fs }
         }
         let fmt_src = if !main_path.is_empty() { main_path.clone() } else { acc.best_any.clone() }
         let fmt_lbl = torr.metainfo.format_label_of(fmt_src, kind)
-        let ih = if name.len() >= 9u64 {
-            let tail = name[(name.len() - 8u64)..name.len()].clone()
-            tail
+        let raw_n: [u8] = name
+        let ih = if raw_n.len() >= 9u64 {
+            std.text.from_utf8_lossy(raw_n[(raw_n.len() - 8u64)..raw_n.len()])
         } else {
             name.clone()
         }

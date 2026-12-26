@@ -135,7 +135,8 @@ pub fn handle_mcp_inproc(
         out.push_str("{\"torrents\":[")
         for i in 0u64..snap.torrents.len() {
             if i > 0u64 { out.push_byte(',') }
-            torr.http.push_torrent_json(mut out, snap.torrents[i], ctx.base_url, false)
+            let media_base = torr.http.media_base_url(ctx, want_local_http, local_http_port)
+            torr.http.push_torrent_json(mut out, snap.torrents[i], media_base, false)
         }
         out.push_str("]}")
         return .Some(push_rpc_ok(id_raw, wrap_tool_text(std.bytes.Bytes.into_str_lossy(move out), false)))
@@ -145,7 +146,8 @@ pub fn handle_mcp_inproc(
         let snap = std.sync.Shared.with_mutex(handle.shared, { mut st => st.snapshot.clone() })
         if torr.http.lookup_torrent(snap, id) is .Some(idx) {
             let out = std.bytes.Bytes.with_capacity(1024u64)
-            torr.http.push_torrent_json(mut out, snap.torrents[idx], ctx.base_url, true)
+            let media_base = torr.http.media_base_url(ctx, want_local_http, local_http_port)
+            torr.http.push_torrent_json(mut out, snap.torrents[idx], media_base, true)
             return .Some(push_rpc_ok(id_raw, wrap_tool_text(std.bytes.Bytes.into_str_lossy(move out), false)))
         }
         return .Some(push_rpc_ok(id_raw, wrap_tool_text("torrent not found: $id", true)))
@@ -177,7 +179,7 @@ pub fn handle_mcp_inproc(
                 .None => t.output_folder.clone(),
             }
             let cmd = std.sys.Command {
-                program: "/usr/bin/open",
+                program: torr.sys.system_opener(),
                 args: [move target],
                 cwd: "",
                 stdout: std.sys.Stream.Null,
@@ -201,6 +203,12 @@ pub fn handle_mcp_inproc(
         let priv_f = mcp_arg_bool(params_c, "private")
         let is_file = std.sys.Fs.exists(src) ?? false
         if is_file {
+            let fstat = try { std.sys.Fs.stat(src)? } catch {
+                _ => return .Some(push_rpc_ok(id_raw, wrap_tool_text("cannot read file: $src", true)))
+            }
+            if fstat.len > torr.metainfo.MAX_TORRENT_FILE {
+                return .Some(push_rpc_ok(id_raw, wrap_tool_text("torrent file is too large", true)))
+            }
             let raw = try { std.sys.Fs.read(src)? } catch {
                 _ => return .Some(push_rpc_ok(id_raw, wrap_tool_text("cannot read file: $src", true)))
             }
@@ -210,7 +218,8 @@ pub fn handle_mcp_inproc(
             let hex = meta.info_hash.to_hex()
             let kind = meta.content_kind()
             handle.send_cmd(torr.engine.EngineCmd.AddTorrentBytes { data: move raw, stream_mode, paused, private_flag: priv_f })
-            let txt = "{\"info_hash\":\"$hex\",\"content_kind\":\"$kind\",\"stream_url\":\"${ctx.base_url}/api/v1/torrents/$hex/stream\"}"
+            let media_base = torr.http.media_base_url(ctx, want_local_http, local_http_port)
+            let txt = "{\"info_hash\":\"$hex\",\"content_kind\":\"$kind\",\"stream_url\":\"$media_base/api/v1/torrents/$hex/stream\"}"
             return .Some(push_rpc_ok(id_raw, wrap_tool_text(txt, false)))
         }
         let mag = try { torr.metainfo.parse_magnet(src)? } catch {
@@ -218,7 +227,8 @@ pub fn handle_mcp_inproc(
         }
         let hex = mag.info_hash.to_hex()
         handle.send_cmd(torr.engine.EngineCmd.AddMagnet { magnet: move mag, stream_mode, paused, private_flag: priv_f })
-        let txt = "{\"info_hash\":\"$hex\",\"stream_url\":\"${ctx.base_url}/api/v1/torrents/$hex/stream\"}"
+        let media_base = torr.http.media_base_url(ctx, want_local_http, local_http_port)
+        let txt = "{\"info_hash\":\"$hex\",\"stream_url\":\"$media_base/api/v1/torrents/$hex/stream\"}"
         return .Some(push_rpc_ok(id_raw, wrap_tool_text(txt, false)))
     }
     if act == "pause" || act == "resume" || act == "recheck" || act == "remove" {

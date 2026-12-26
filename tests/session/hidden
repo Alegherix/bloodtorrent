@@ -1,0 +1,97 @@
+#!/bin/bash
+# Hidden test sessions. Usage: see tests/README.md
+set -euo pipefail
+HERE=$(dirname "$(readlink -f "$0")"); K=$(readlink -f "$HERE/../..")
+META="$K/tests/.tmp"; mkdir -p "$META"
+verb=${1:?usage: hidden VERB NAME ...}; name=${2:?session name}; shift 2
+meta="$META/$name"
+base=""; run=""; home=""; pidf=""
+if [ -f "$meta" ]; then
+  base=$(<"$meta"); run="$base/run"; home="$base/home"; pidf="$run/pid"
+fi
+PY=${BT_PYTHON:-}
+if [ -z "$PY" ] && [ -x "$HERE/.venv/bin/python" ]; then PY="$HERE/.venv/bin/python"; fi
+if [ -z "$PY" ] || [ ! -x "$PY" ]; then PY=python3; fi
+outside() { env -u DISPLAY -u HYPRLAND_INSTANCE_SIGNATURE -u XDG_SESSION_TYPE PYTHONDONTWRITEBYTECODE=1 XDG_RUNTIME_DIR="$run" WAYLAND_DISPLAY="${SOCKET:-wayland-0}" "$@"; }
+mouse() { outside "$PY" "$HERE/mouse.py" "$@"; }
+alive() { [ -n "$pidf" ] && [ -s "$pidf" ] && [ "$(tr '\0' '\n' 2>/dev/null </proc/$(<"$pidf")/cmdline | head -1)" = bwrap ]; }
+
+case $verb in
+start)
+  mode=wayland size=1920x1080 net=(--unshare-net) standin=populated
+  while [[ ${1:-} == --* ]]; do case $1 in
+    --wayland) mode=wayland ;; --x11) mode=x11 ;; --net) net=() ;;
+    --size) size=$2; shift ;; --standin) standin=$2; shift ;;
+    --) shift; break ;; *) echo "unknown option $1" >&2; exit 2 ;; esac; shift; done
+  [ $# -gt 0 ] || { echo "no program given" >&2; exit 2; }
+  if alive; then echo "session $name is already running" >&2; exit 1; fi
+  if [ -n "$base" ]; then rm -rf "$base"; fi
+  base=$(mktemp -d /tmp/btw.XXXXXX)
+  echo "$base" >"$meta"
+  run="$base/run"; home="$base/home"; pidf="$run/pid"
+  mkdir -p "$run" "$home/.config" "$home/.cache" "$home/.local/state" "$home/.local/share"
+  chmod 700 "$run" "$home"
+  dev=(); for d in /dev/nvidia* /dev/dri/renderD*; do [ -e "$d" ] && dev+=(--dev-bind "$d" "$d"); done
+  first=0
+  if [ ${#net[@]} = 0 ]; then
+    first=10; while grep -qE "@/tmp/.X11-unix/X($first|$((first + 1)))\$" /proc/net/unix; do first=$((first + 2)); done
+    [ $first -le 30 ] || { echo "too many --net sessions" >&2; exit 1; }
+  fi
+  resolv=(); [ ${#net[@]} = 0 ] && [ -d /run/systemd/resolve ] && resolv=(--ro-bind /run/systemd/resolve /run/systemd/resolve)
+  portal=(); [ -e /usr/share/xdg-desktop-portal/portals/hyprland.portal ] && portal=(--ro-bind /dev/null /usr/share/xdg-desktop-portal/portals/hyprland.portal)
+  bt_env=(); bt_bind=()
+  if [ -n "${BLOODTORRENT_BIN:-}" ]; then
+    bt_env=(BLOODTORRENT_BIN="$BLOODTORRENT_BIN")
+    bt_dir=$(dirname "$(readlink -f "$BLOODTORRENT_BIN")")
+    case "$bt_dir" in "$K"*) ;; *) bt_bind=(--ro-bind "$bt_dir" "$bt_dir") ;; esac
+  fi
+  setsid env -i PATH=/usr/local/bin:/usr/bin HOME=/run/bt/home USER="$USER" LANG="${LANG:-C.UTF-8}" \
+    XDG_CONFIG_HOME=/run/bt/home/.config XDG_CACHE_HOME=/run/bt/home/.cache \
+    XDG_STATE_HOME=/run/bt/home/.local/state XDG_DATA_HOME=/run/bt/home/.local/share \
+    XDG_RUNTIME_DIR="/run/user/$UID" XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=Hyprland \
+    GDK_BACKEND='wayland,x11,*' GDK_SCALE=1 XCURSOR_THEME=Adwaita XCURSOR_SIZE=24 SDL_AUDIODRIVER=dummy \
+    WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 \
+    LIBSEAT_BACKEND=seatd SEATD_SOCK=/nonexistent NO_AT_BRIDGE=1 HIDDEN_SESSION="$name" HIDDEN_MODE="$mode" HIDDEN_SIZE="$size" \
+    BT_STANDIN="$standin" PYTHONDONTWRITEBYTECODE=1 BT_PYTHON="$PY" "${bt_env[@]}" \
+    bwrap --as-pid-1 --unshare-pid --unshare-ipc "${net[@]}" --ro-bind / / --dev /dev "${dev[@]}" \
+      "${portal[@]}" --proc /proc --tmpfs /tmp --tmpfs /run "${resolv[@]}" \
+      --bind "$run" "/run/user/$UID" --bind "$home" /run/bt/home --ro-bind "$K" "$K" "${bt_bind[@]}" --chdir /run/bt/home \
+      bash "$HERE/displays.sh" "$first" dbus-run-session -- /usr/bin/cage -- bash "$HERE/app.sh" "$@" </dev/null >"$run/log" 2>&1 &
+  echo $! >"$pidf"
+  ok=0
+  for _ in {1..100}; do
+    if [ -S "$run/wayland-0" ]; then ok=1; break; fi
+    kill -0 "$(<"$pidf")" 2>/dev/null || break
+    sleep 0.1
+  done
+  if [ "$ok" = 0 ]; then
+    tail -20 "$run/log" 2>/dev/null || true
+    kill "$(<"$pidf")" 2>/dev/null || true
+    rm -rf "$base" "$meta"
+    exit 1
+  fi
+  sleep 0.3; mouse resize "${size%x*}" "${size#*x}"
+  touch "$run/go"
+  echo "started $name ($mode, $size), log $run/log" ;;
+mouse) mouse "$@" ;;
+resize) mouse resize "$@" ;;
+key) outside wtype "$@" ;;
+shot) outside grim "$@" ;;
+ps) alive || { echo "not running"; exit 1; }
+  pids=$(<"$pidf"); todo=$pids; while [ -n "$todo" ]; do todo=$(for p in $todo; do cat /proc/$p/task/*/children 2>/dev/null || true; done); pids+=" $todo"; done
+  ps -o pid,etimes,rss,pcpu,args -ww -p "$(echo $pids | tr ' ' ',')" | cut -c1-150 ;;
+pids) alive || { echo "not running"; exit 1; }
+  pids=$(<"$pidf"); todo=$pids; while [ -n "$todo" ]; do todo=$(for p in $todo; do cat /proc/$p/task/*/children 2>/dev/null || true; done); pids+=" $todo"; done
+  echo $pids ;;
+log) grep -vE 'DEBUG|INFO|EGL|GLES|wlroots|dbus|portal|^$' "$run/log" 2>/dev/null | tail -n "${LOG:-8}" | cut -c1-200 ;;
+stop)
+  if alive; then
+    inside=$(pgrep -P "$(<"$pidf")" || true)
+    [ -z "$inside" ] || kill -9 $inside 2>/dev/null || true
+    for _ in {1..50}; do alive || break; sleep 0.1; done
+    if alive; then echo "session $name is STILL running, pid $(<"$pidf")" >&2; exit 1; fi
+  fi
+  if [ -n "$base" ]; then rm -rf "$base"; fi
+  rm -f "$meta"; echo "stopped $name" ;;
+*) echo "unknown command $verb" >&2; exit 2 ;;
+esac

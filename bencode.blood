@@ -29,22 +29,33 @@ pub struct Node {
 }
 
 const MAX_DEPTH: u64 = 64u64
+const MAX_NODES: u64 = 131072u64
+
+pub struct ParseBudget {
+    pub nodes: u64 = 0u64
+}
 
 pub fn parse_prefix(data: [u8], start: u64) -> (Node, u64) fails { BencodeError } {
-    parse_node(data, start, 0u64)?
+    let budget = ParseBudget {}
+    parse_node(data, start, 0u64, mut budget)?
 }
 
 pub fn parse(data: [u8]) -> Node fails { BencodeError } {
-    let (node, next) = parse_node(data, 0u64, 0u64)?
+    let budget = ParseBudget {}
+    let (node, next) = parse_node(data, 0u64, 0u64, mut budget)?
     if next != data.len() {
         fail BencodeError { pos: next, code: 1u32 }
     }
     node
 }
 
-priv fn parse_node(data: [u8], at: u64, depth: u64) -> (Node, u64) fails { BencodeError } {
+priv fn parse_node(data: [u8], at: u64, depth: u64, mut budget: ParseBudget) -> (Node, u64) fails { BencodeError } {
     if depth > MAX_DEPTH || at >= data.len() {
         fail BencodeError { pos: at, code: 2u32 }
+    }
+    budget.nodes += 1u64
+    if budget.nodes > MAX_NODES {
+        fail BencodeError { pos: at, code: 6u32 }
     }
     let tag = data[at]
     if tag == 'i' {
@@ -54,7 +65,7 @@ priv fn parse_node(data: [u8], at: u64, depth: u64) -> (Node, u64) fails { Benco
         let items: Vec<Node> = []
         let pos = at + 1u64
         while pos < data.len() && data[pos] != 'e' {
-            let (child, next) = parse_node(data, pos, depth + 1u64)?
+            let (child, next) = parse_node(data, pos, depth + 1u64, mut budget)?
             items.push(move child)
             pos = next
         }
@@ -68,7 +79,7 @@ priv fn parse_node(data: [u8], at: u64, depth: u64) -> (Node, u64) fails { Benco
         let pos = at + 1u64
         while pos < data.len() && data[pos] != 'e' {
             let (key, after_key) = parse_bytes(data, pos)?
-            let (val, next) = parse_node(data, after_key, depth + 1u64)?
+            let (val, next) = parse_node(data, after_key, depth + 1u64, mut budget)?
             entries.push(Entry { key: move key, val: move val })
             pos = next
         }
@@ -106,13 +117,25 @@ priv fn parse_int(data: [u8], start: u64) -> (i64, u64) fails { BencodeError } {
         if acc > 922337203685477580u64 {
             fail BencodeError { pos, code: 12u32 }
         }
-        acc = acc * 10u64 + (b - '0').to_u64()
+        let next = acc * 10u64 + (b - '0').to_u64()
+        if (neg && next > 9223372036854775808u64) || (!neg && next > 9223372036854775807u64) {
+            fail BencodeError { pos, code: 12u32 }
+        }
+        acc = next
         pos += 1u64
     }
     if pos == digits_start || pos >= n {
         fail BencodeError { pos, code: 13u32 }
     }
-    let val = if neg { -(acc.to_i64()) } else { acc.to_i64() }
+    let val = if neg {
+        if acc == 9223372036854775808u64 {
+            -9223372036854775807i64 - 1i64
+        } else {
+            -(acc.to_i64())
+        }
+    } else {
+        acc.to_i64()
+    }
     (val, pos + 1u64)
 }
 
@@ -125,7 +148,7 @@ priv fn parse_bytes(data: [u8], start: u64) -> (Vec<u8>, u64) fails { BencodeErr
         if b < '0' || b > '9' {
             fail BencodeError { pos, code: 20u32 }
         }
-        if len > 1073741824u64 {
+        if len > 100000000u64 {
             fail BencodeError { pos, code: 21u32 }
         }
         len = len * 10u64 + (b - '0').to_u64()
@@ -135,7 +158,7 @@ priv fn parse_bytes(data: [u8], start: u64) -> (Vec<u8>, u64) fails { BencodeErr
         fail BencodeError { pos, code: 22u32 }
     }
     let body_start = pos + 1u64
-    if body_start + len > n {
+    if body_start > n || len > n - body_start {
         fail BencodeError { pos: body_start, code: 23u32 }
     }
     let out = data[body_start..(body_start + len)].to_vec()

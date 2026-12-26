@@ -1,37 +1,4 @@
-/// BloodTorrent - Pure-Blood native macOS video streamer & Chromecast app (`pkg/ui` Metal GPU).
-/// Zero-blocking architecture: ALL Unix IPC, daemon spawns, mDNS discovery, and CastV2 TLS calls
-/// execute on dedicated background threads and wake the macOS CFRunLoop via `Shell.fd` in <50us.
 namespace torr_app
-
-// ============================================================================
-// Palette
-// ============================================================================
-
-priv fn c_bg() -> ui.Color { ui.Color.from_rgb(0x09090bu32, 1.0) }
-priv fn c_bar() -> ui.Color { ui.Color.from_rgb(0x0d0d10u32, 1.0) }
-priv fn c_card() -> ui.Color { ui.Color.from_rgb(0x131317u32, 1.0) }
-priv fn c_card_hi() -> ui.Color { ui.Color.from_rgb(0x1b1b21u32, 1.0) }
-priv fn c_card_press() -> ui.Color { ui.Color.from_rgb(0x24242du32, 1.0) }
-priv fn c_popover() -> ui.Color { ui.Color.from_rgb(0x141419u32, 0.86) }
-priv fn c_input() -> ui.Color { ui.Color.from_rgb(0x0c0c0fu32, 1.0) }
-priv fn c_border() -> ui.Color { ui.Color.from_rgb(0x23232bu32, 1.0) }
-priv fn c_border_hi() -> ui.Color { ui.Color.from_rgb(0x3a3a48u32, 1.0) }
-priv fn c_white() -> ui.Color { ui.Color.from_rgb(0xf6f6f8u32, 1.0) }
-priv fn c_sub() -> ui.Color { ui.Color.from_rgb(0x9b9daau32, 1.0) }
-priv fn c_muted() -> ui.Color { ui.Color.from_rgb(0x6c6e7cu32, 1.0) }
-priv fn c_crimson() -> ui.Color { ui.Color.from_rgb(0xe5283bu32, 1.0) }
-priv fn c_crimson_hi() -> ui.Color { ui.Color.from_rgb(0xff4254u32, 1.0) }
-priv fn c_crimson_deep() -> ui.Color { ui.Color.from_rgb(0xc61f30u32, 1.0) }
-priv fn c_crimson_soft() -> ui.Color { ui.Color.from_rgb(0xe5283bu32, 0.16) }
-priv fn c_crimson_ring() -> ui.Color { ui.Color.from_rgb(0xff4254u32, 0.58) }
-priv fn c_green() -> ui.Color { ui.Color.from_rgb(0x30c888u32, 1.0) }
-priv fn c_amber() -> ui.Color { ui.Color.from_rgb(0xf2ab3eu32, 1.0) }
-priv fn c_amber_soft() -> ui.Color { ui.Color.from_rgb(0xf2ab3eu32, 0.14) }
-priv fn c_rail() -> ui.Color { ui.Color.from_rgb(0x22222bu32, 1.0) }
-
-// ============================================================================
-// Data Models & Background Worker Protocol
-// ============================================================================
 
 pub struct TransferItem {
     pub info_hash: str
@@ -46,6 +13,8 @@ pub struct TransferItem {
     pub download_bps: u64
     pub total_bytes: u64
     pub eta_secs: u64
+    pub finished: bool
+    pub error: str
 }
 
 pub struct CastDeviceItem {
@@ -79,13 +48,19 @@ pub struct CastSnap {
     pub active_sub: u64
 }
 
+pub enum PickerJob {
+    Pick
+    Shutdown
+}
+
 pub enum WorkerJob {
     Startup
     ScanTvs { notify: bool }
     SyncLibrary
     LaunchSource { source: str, target_ip: str, target_name: str, target_port: u64 }
-    PlayTransfer { hash: str, content_kind: str, target_ip: str, target_name: str, target_port: u64 }
+    PlayTransfer { hash: str, content_kind: str, fallback_path: str, target_ip: str, target_name: str, target_port: u64 }
     PlayFile { path: str, content_kind: str, target_ip: str, target_name: str, target_port: u64 }
+    ReadClipboard { to_field: bool }
     TogglePause { hash: str, paused: bool }
     RemoveTransfer { hash: str, delete_files: bool }
     CastControl { action: str, val: f64 }
@@ -98,20 +73,29 @@ pub enum WorkerEvent {
     FastSync { online: bool, dl_bps: u64, transfers: Vec<TransferItem> }
     CastSync { snap: CastSnap, from_action: bool }
     LibrarySync { download_dir: str, items: Vec<LibraryItem> }
-    TvsSync { devices: Vec<CastDeviceItem>, notify: bool }
+    TvsSync { devices: Vec<CastDeviceItem>, err: str, notify: bool }
     ActionDone { msg: str, is_err: bool }
+    SourceAdded { source: str }
+    ExternalSource { source: str }
+    ClipboardText { text: str, to_field: bool }
+    FilePick { path: str, missing: bool }
+    PauseReverted { hash: str, paused: bool }
 }
 
 pub struct AppState {
     pub sock_path: str
     pub daemon_online: bool
+    pub had_first_sync: bool
     pub download_dir: str
-    pub active_tab: u8           // 0=Watch, 1=Library
+    pub active_tab: u8
+    pub show_add: bool
+    pub row_menu: str
     pub input_field: ui.TextField
     pub show_output_menu: bool
     pub scanning_tvs: bool
+    pub picking_file: bool
     pub user_picked_output: bool
-    pub target_ip: str           // empty = This Mac
+    pub target_ip: str
     pub target_name: str
     pub target_port: u64
     pub target_busy: bool
@@ -138,6 +122,8 @@ pub struct AppState {
     pub toast_msg: str
     pub toast_is_err: bool
     pub toast_ticks: u64
+    pub dl_scroll_id: ui.Id
+    pub lib_scroll_id: ui.Id
 }
 
 pub enum Msg {
@@ -146,19 +132,23 @@ pub enum Msg {
     SeekDebounce
     SelectTab { tab: u8 }
     ToggleOutputMenu
-    CloseOutputMenu
+    OpenAddView
+    ToggleRowMenu { key: str }
+    CloseMenus
+    Nothing
     SelectMac
     SelectTv { ip: str, name: str, port: u64, busy: bool, status: str }
     ToggleAllowBusy
     ScanDevices
     FieldEdit { change: ui.FieldChange }
     PasteAndWatch
+    PasteIntoField
     OpenFilePicker
     WatchInput
     WatchTransfer { hash: str, content_kind: str }
     OpenTransferFolder { path: str }
     TogglePause { hash: str, paused: bool }
-    AskRemove { hash: str }
+    AskRemove { key: str }
     ConfirmRemove { hash: str, delete_files: bool }
     CancelRemove
     WatchLibrary { hash: str, file_path: str, dir_path: str, content_kind: str }
@@ -171,10 +161,6 @@ pub enum Msg {
     DismissAll
     DismissToast
 }
-
-// ============================================================================
-// Background Worker IPC Helpers (NEVER called on the UI main thread!)
-// ============================================================================
 
 priv fn emit_event(
     events: std.sync.Shared<std.sync.Mutex<Vec<WorkerEvent>>>,
@@ -218,11 +204,14 @@ priv fn fetch_fast(sock_path: str) -> (bool, u64, Vec<TransferItem>, str) needs 
                     let dl = try { t.field("download_bps")?.as_u64()? } catch { _ => 0u64 }
                     let tot = try { t.field("total_bytes")?.as_u64()? } catch { _ => 0u64 }
                     let eta = try { t.field("eta_secs")?.as_u64()? } catch { _ => 0u64 }
+                    let finished = try { t.field("finished")?.as_bool()? } catch { _ => state == "seeding" || pct >= 99.9 }
+                    let err = try { t.field("error")?.as_str()? } catch { _ => "" }
                     rows.push(TransferItem {
                         info_hash: move ih, name: move name, state: move state,
                         content_kind: move ckind, format_label: move flbl,
                         output_folder: move ofold, file_count: fcnt, paused,
                         progress_pct: pct, download_bps: dl, total_bytes: tot, eta_secs: eta,
+                        finished, error: move err,
                     })
                 }
             }
@@ -268,34 +257,12 @@ priv fn fetch_cast(sock_path: str) -> Option<(CastSnap, str)> needs { std.sys.Ne
     .None
 }
 
-priv fn pretty_catalog_name(raw: str) -> str {
-    // Trim trailing `-<8hex>` directory disambiguator if present
-    let s = if raw.len() > 10u64 {
-        let dash_pos = raw.len() - 9u64
-        let bytes: [u8] = raw
-        if bytes[dash_pos] == '-' {
-            let all_hex = true
-            for k in (dash_pos + 1u64)..raw.len() {
-                let b = bytes[k]
-                let ok = (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
-                if !ok { all_hex = false; break }
-            }
-            if all_hex { raw[0..dash_pos].clone() } else { raw.clone() }
-        } else { raw.clone() }
-    } else { raw.clone() }
-    // Replace `-` with spaces for readable library titles when directory slug has no spaces
-    if !s.contains(" ") && s.contains("-") {
-        let out = std.bytes.Bytes.with_capacity(s.len())
-        let b: [u8] = s
-        for i in 0u64..b.len() {
-            out.push_byte(if b[i] == '-' { ' ' } else { b[i] })
-        }
-        return std.bytes.Bytes.into_str_lossy(move out)
-    }
-    s
+priv fn base_name(path: str) -> str {
+    let parts = path.split("/")
+    if parts.len() == 0u64 { return "" }
+    parts[parts.len() - 1u64].clone()
 }
 
-/// Pure in-memory catalog fetch over Unix socket (zero direct ~/Downloads filesystem open() -> zero macOS TCC stalls!).
 priv fn fetch_library(sock_path: str) -> (str, Vec<LibraryItem>, str) needs { std.sys.Net, std.os.Libc, torr_app.ipc.IpcBridge } {
     let ddir = ""
     let items: Vec<LibraryItem> = []
@@ -322,8 +289,12 @@ priv fn fetch_library(sock_path: str) -> (str, Vec<LibraryItem>, str) needs { st
                     let tot = try { it.field("total_bytes")?.as_u64()? } catch { _ => 0u64 }
                     let dir = try { it.field("dir")?.as_str()? } catch { _ => "" }
                     let mf = try { it.field("main_file_path")?.as_str()? } catch { _ => "" }
+                    let display_name = if !mf.is_empty() {
+                        let bn = base_name(mf.clone())
+                        if bn.is_empty() { raw_name.clone() } else { bn }
+                    } else { raw_name.clone() }
                     items.push(LibraryItem {
-                        info_hash: move ih, name: pretty_catalog_name(raw_name),
+                        info_hash: move ih, name: move display_name,
                         content_kind: move ckind, format_label: move flbl,
                         file_count: fcnt, total_bytes: tot, dir: move dir, main_file: move mf,
                     })
@@ -334,12 +305,15 @@ priv fn fetch_library(sock_path: str) -> (str, Vec<LibraryItem>, str) needs { st
     (move ddir, move items, "$rev|${items.len()}")
 }
 
-priv fn fetch_tvs(sock_path: str) -> Vec<CastDeviceItem> needs { std.sys.Net, std.os.Libc, torr_app.ipc.IpcBridge } {
+priv fn fetch_tvs(sock_path: str) -> (Vec<CastDeviceItem>, str) needs { std.sys.Net, std.os.Libc, torr_app.ipc.IpcBridge } {
     let devs: Vec<CastDeviceItem> = []
+    let err_msg = ""
     if torr_app.ipc.call(sock_path, "GET", "/api/v1/cast/devices", .None) is .Some((code, body)) {
         if code == 200u16 {
             let raw: [u8] = body
-            if try { Option<std.json.Cursor>.Some(std.json.Cursor.new(raw).field("devices")?) } catch { _ => Option<std.json.Cursor>.None } is .Some(arr) {
+            let cur = std.json.Cursor.new(raw)
+            err_msg = try { cur.field("error")?.as_str()? } catch { _ => "" }
+            if try { Option<std.json.Cursor>.Some(cur.field("devices")?) } catch { _ => Option<std.json.Cursor>.None } is .Some(arr) {
                 let i: u64 = 0u64
                 loop {
                     let d = try { arr.index(i)? } catch { _ => break }
@@ -356,7 +330,7 @@ priv fn fetch_tvs(sock_path: str) -> Vec<CastDeviceItem> needs { std.sys.Net, st
             }
         }
     }
-    devs
+    (move devs, move err_msg)
 }
 
 priv fn is_castable_kind(kind: str) -> bool {
@@ -378,63 +352,163 @@ priv fn infer_local_kind(path: str) -> str {
     }
 }
 
+priv fn is_regular_file(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        std.sys.Fs.stat(path)?.kind is std.sys.FileKind.File
+    } catch { _ => false }
+}
+
+priv fn err_text(body: str, fallback: str) -> str {
+    let m = torr_app.ipc.parse_error_msg(body, fallback)
+    if m == "expected magnet:? URI or info hash" || m == "magnet URI missing valid xt=urn:btih:..." {
+        return "That is not a valid magnet link".clone()
+    }
+    if m == "invalid bencode in .torrent" || m == "missing info dictionary" || m == "invalid info dictionary" {
+        return "That is not a valid .torrent file".clone()
+    }
+    m
+}
+
+priv fn source_body(src: str) -> str {
+    let p = std.bytes.Bytes.with_capacity(64u64 + src.len())
+    p.push_str("{\"source\":")
+    torr_app.ipc.push_json_str(mut p, src)
+    p.push_byte('}')
+    std.bytes.Bytes.into_str_lossy(move p)
+}
+
+priv fn ensure_service(sock_path: str, home_dir: str) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.os.Libc, torr_app.ipc.IpcBridge } {
+    let (on, _, _, _) = fetch_fast(sock_path)
+    if on { return true }
+    let _ = torr_app.ipc.spawn_daemon(home_dir)
+    let (on2, _, _, _) = fetch_fast(sock_path)
+    on2
+}
+
+priv fn emit_fast(events: std.sync.Shared<std.sync.Mutex<Vec<WorkerEvent>>>, wake_w: i32, sock_path: str) needs { std.sys.Net, std.os.Libc, torr_app.ipc.IpcBridge } {
+    let (on, dl, tr, _) = fetch_fast(sock_path)
+    emit_event(events, wake_w, WorkerEvent.FastSync { online: on, dl_bps: dl, transfers: move tr })
+}
+
+priv fn emit_library(events: std.sync.Shared<std.sync.Mutex<Vec<WorkerEvent>>>, wake_w: i32, sock_path: str) needs { std.sys.Net, std.os.Libc, torr_app.ipc.IpcBridge } {
+    let (dd, lib, _) = fetch_library(sock_path)
+    emit_event(events, wake_w, WorkerEvent.LibrarySync { download_dir: move dd, items: move lib })
+}
+
+priv fn play_local_target(
+    path: str,
+    content_kind: str,
+    events: std.sync.Shared<std.sync.Mutex<Vec<WorkerEvent>>>,
+    wake_w: i32,
+) needs { std.sys.Process, torr_app.ipc.IpcBridge } {
+    if content_kind == "video" || content_kind == "audio" {
+        if torr_app.ipc.play_in_mpv(path) {
+            emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "", is_err: false })
+        } else {
+            emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Could not start mpv", is_err: true })
+        }
+    } else if torr_app.ipc.xdg_open(path) {
+        emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "", is_err: false })
+    } else {
+        emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Could not open it", is_err: true })
+    }
+}
+
 priv fn exec_play_target(
     sock_path: str,
+    home_dir: str,
     hash_opt: Option<str>,
     file_opt: Option<str>,
+    fallback_path: str,
     content_kind: str,
     target_ip: str,
     target_name: str,
     target_port: u64,
     events: std.sync.Shared<std.sync.Mutex<Vec<WorkerEvent>>>,
     wake_w: i32,
-) needs { std.sys.Net, std.sys.Process, std.os.Libc, torr_app.ipc.IpcBridge } {
+) needs { std.sys.Net, std.sys.Process, std.os.Libc, std.sys.Fs, torr_app.ipc.IpcBridge } {
     let want_cast = !target_ip.is_empty() && is_castable_kind(content_kind)
     if !want_cast {
         if hash_opt is .Some(ih) {
-            match torr_app.ipc.call(sock_path, "POST", "/api/v1/torrents/$ih/open", .Some("{\"launch\":true}")) {
+            if !torr_app.ipc.is_hex40(ih.clone()) {
+                if !fallback_path.is_empty() {
+                    play_local_target(fallback_path, content_kind, events, wake_w)
+                } else {
+                    emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Could not open item", is_err: true })
+                }
+                return
+            }
+            if !ensure_service(sock_path, home_dir) {
+                if !fallback_path.is_empty() {
+                    play_local_target(fallback_path, content_kind, events, wake_w)
+                } else {
+                    emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Download service is not running", is_err: true })
+                }
+                return
+            }
+            match torr_app.ipc.call(sock_path, "POST", "/api/v1/torrents/$ih/open", .Some("{\"launch\":false}")) {
                 .Some((code, body)) => {
                     if code == 200u16 {
                         let raw: [u8] = body
-                        let pl = try { std.json.Cursor.new(raw).field("player")?.as_str()? } catch { _ => "" }
-                        let ok_msg = if pl == "finder" {
-                            "Opened folder in Finder"
-                        } else if pl == "system" {
-                            "Opening in default app..."
-                        } else if content_kind == "audio" {
-                            "Opening audio player..."
+                        let cur = std.json.Cursor.new(raw)
+                        let stream_url = try { cur.field("stream_url")?.as_str()? } catch { _ => "" }
+                        let file_name = try { cur.field("file_name")?.as_str()? } catch { _ => "" }
+                        let file_path = try { cur.field("file_path")?.as_str()? } catch { _ => "" }
+                        let output_folder = try { cur.field("output_folder")?.as_str()? } catch { _ => "" }
+                        if content_kind == "video" || content_kind == "audio" {
+                            let target = if !stream_url.is_empty() {
+                                if !file_name.is_empty() { "$stream_url/${torr_app.ipc.percent_encode(file_name)}" } else { stream_url.clone() }
+                            } else if !file_path.is_empty() {
+                                file_path.clone()
+                            } else { fallback_path.clone() }
+                            if target.is_empty() {
+                                emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "No playable media found", is_err: true })
+                            } else {
+                                play_local_target(target, content_kind, events, wake_w)
+                            }
                         } else {
-                            "Opening player..."
+                            let target = if !file_path.is_empty() {
+                                file_path.clone()
+                            } else if !output_folder.is_empty() {
+                                output_folder.clone()
+                            } else { fallback_path.clone() }
+                            if target.is_empty() {
+                                emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Nothing to open", is_err: true })
+                            } else {
+                                play_local_target(target, content_kind, events, wake_w)
+                            }
                         }
-                        emit_event(events, wake_w, WorkerEvent.ActionDone { msg: move ok_msg, is_err: false })
+                    } else if !fallback_path.is_empty() {
+                        play_local_target(fallback_path, content_kind, events, wake_w)
                     } else {
-                        emit_event(events, wake_w, WorkerEvent.ActionDone { msg: torr_app.ipc.parse_error_msg(body, "Could not open item"), is_err: true })
+                        emit_event(events, wake_w, WorkerEvent.ActionDone { msg: err_text(body, "Could not open item"), is_err: true })
                     }
                 },
-                .None => emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Could not reach download service", is_err: true }),
+                .None => {
+                    if !fallback_path.is_empty() {
+                        play_local_target(fallback_path, content_kind, events, wake_w)
+                    } else {
+                        emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Download service is not running", is_err: true })
+                    }
+                },
             }
         } else if file_opt is .Some(fp) {
-            torr_app.ipc.open_path(fp)
-            let ok_msg = if content_kind == "book" || content_kind == "comic" {
-                "Opening on this Mac..."
-            } else if content_kind == "files" {
-                "Opened in Finder"
-            } else {
-                "Opening on this Mac..."
-            }
-            emit_event(events, wake_w, WorkerEvent.ActionDone { msg: move ok_msg, is_err: false })
+            play_local_target(fp, content_kind, events, wake_w)
         }
         return
     }
 
     let p = std.bytes.Bytes.with_capacity(256u64)
     p.push_byte('{')
-    if hash_opt is .Some(ih) {
+    if hash_opt is .Some(ih) && torr_app.ipc.is_hex40(ih.clone()) {
         p.push_str("\"torrent_id\":")
         torr_app.ipc.push_json_str(mut p, ih)
     } else if file_opt is .Some(fp) {
         p.push_str("\"file_path\":")
         torr_app.ipc.push_json_str(mut p, fp)
+    } else if !fallback_path.is_empty() {
+        p.push_str("\"file_path\":")
+        torr_app.ipc.push_json_str(mut p, fallback_path)
     } else {
         return
     }
@@ -458,22 +532,168 @@ priv fn exec_play_target(
                 emit_event(events, wake_w, WorkerEvent.CastSync { snap: move snap, from_action: true })
                 emit_event(events, wake_w, WorkerEvent.ActionDone { msg: move lbl, is_err: false })
             } else {
-                emit_event(events, wake_w, WorkerEvent.ActionDone { msg: torr_app.ipc.parse_error_msg(body, "Could not cast to $target_name"), is_err: true })
+                emit_event(events, wake_w, WorkerEvent.ActionDone { msg: err_text(body, "Could not cast to $target_name"), is_err: true })
             }
         },
         .None => emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Could not connect to $target_name", is_err: true }),
     }
 }
 
-/// Dedicated Thread A: executes user-triggered actions immediately (never waits behind background polls).
+priv fn finish_add_source(
+    sock_path: str,
+    res_opt: Option<(u16, str)>,
+    raw_source: str,
+    events: std.sync.Shared<std.sync.Mutex<Vec<WorkerEvent>>>,
+    wake_w: i32,
+) needs { std.sys.Net, std.os.Libc, torr_app.ipc.IpcBridge } {
+    match res_opt {
+        .Some((code, body)) => {
+            if code == 200u16 || code == 201u16 || code == 202u16 {
+                emit_fast(events, wake_w, sock_path)
+                emit_event(events, wake_w, WorkerEvent.SourceAdded { source: raw_source.clone() })
+                emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "", is_err: false })
+            } else {
+                emit_event(events, wake_w, WorkerEvent.ActionDone { msg: err_text(body, "Could not add that link"), is_err: true })
+            }
+        },
+        .None => emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Download service is not running", is_err: true }),
+    }
+}
+
+priv fn run_add_source(
+    sock_path: str,
+    home_dir: str,
+    raw_source: str,
+    target_ip: str,
+    target_name: str,
+    target_port: u64,
+    stop_flag: std.sync.Shared<std.sync.Atomic<bool>>,
+    fetch_pid: std.sync.Shared<std.sync.Atomic<i32>>,
+    events: std.sync.Shared<std.sync.Mutex<Vec<WorkerEvent>>>,
+    wake_w: i32,
+) needs { std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Process, std.os.Libc, torr_app.ipc.IpcBridge } {
+    let trimmed = raw_source.trim().clone()
+    if trimmed.is_empty() {
+        emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Paste a magnet link or choose a file first", is_err: true })
+        return
+    }
+    let verbatim_exists = std.sys.Fs.exists(raw_source.clone()) ?? false
+    let candidate = if verbatim_exists { raw_source.clone() } else { trimmed.clone() }
+    let src = match torr_app.ipc.normalize_source(candidate.clone(), home_dir.clone()) {
+        .Value { path } => move path,
+        .InvalidFileUri => {
+            emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "That is not a valid file link", is_err: true })
+            return
+        },
+    }
+    if src.is_empty() {
+        emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Paste a magnet link or choose a file first", is_err: true })
+        return
+    }
+    let low = torr_app.ipc.ascii_lower(src.clone())
+    let is_magnet = low.starts_with("magnet:")
+    let is_remote = low.starts_with("http://") || low.starts_with("https://")
+    let is_torrent_ext = low.ends_with(".torrent")
+    let exists = std.sys.Fs.exists(src.clone()) ?? false
+    if !is_magnet && !is_remote && !is_torrent_ext && !exists {
+        emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Paste a magnet link or choose a .torrent file", is_err: true })
+        return
+    }
+    if !is_magnet && !is_remote && !is_torrent_ext {
+        let lkind = infer_local_kind(src.clone())
+        if lkind == "files" || !is_regular_file(src.clone()) {
+            emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Unsupported file type", is_err: true })
+            return
+        }
+    }
+    if !ensure_service(sock_path, home_dir) {
+        emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Download service is not running", is_err: true })
+        return
+    }
+    if is_remote {
+        let .Some(torrent_bytes) = torr_app.ipc.fetch_remote_torrent(sock_path.clone(), src.clone(), stop_flag, fetch_pid) else {
+            emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Could not download that .torrent link", is_err: true })
+            return
+        }
+        let tb: [u8] = torrent_bytes
+        let res = torr_app.ipc.call_bytes(sock_path, "POST", "/api/v1/torrents", "application/x-bittorrent", tb)
+        finish_add_source(sock_path, res, candidate, events, wake_w)
+    } else if is_magnet {
+        let mag = "magnet:${src[7u64..src.len()]}"
+        let body = source_body(mag)
+        let res = torr_app.ipc.call(sock_path, "POST", "/api/v1/torrents", .Some(move body))
+        finish_add_source(sock_path, res, candidate, events, wake_w)
+    } else if is_torrent_ext {
+        if !exists || !is_regular_file(src.clone()) {
+            emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Torrent file not found", is_err: true })
+            return
+        }
+        let send_path = if src.starts_with("/") {
+            src.clone()
+        } else {
+            let cwd = torr_app.ipc.current_working_dir()
+            if cwd.is_empty() { src.clone() } else { std.path.join(cwd, src.clone()) }
+        }
+        let body = source_body(send_path)
+        let res = torr_app.ipc.call(sock_path, "POST", "/api/v1/torrents", .Some(move body))
+        finish_add_source(sock_path, res, candidate, events, wake_w)
+    } else {
+        let lkind = infer_local_kind(src.clone())
+        exec_play_target(sock_path, home_dir, .None, .Some(src), "", lkind, target_ip, target_name, target_port, events, wake_w)
+    }
+}
+
+priv fn drain_local_queue(
+    queue_dir: str,
+    events: std.sync.Shared<std.sync.Mutex<Vec<WorkerEvent>>>,
+    wake_w: i32,
+) needs { std.sys.Fs, torr_app.ipc.IpcBridge } {
+    let incoming = torr_app.ipc.take_sources(queue_dir)
+    for i in 0u64..incoming.len() {
+        emit_event(events, wake_w, WorkerEvent.ExternalSource { source: incoming[i].clone() })
+    }
+}
+
+priv fn run_picker_worker(
+    rx: std.sync.Receiver<PickerJob>,
+    stop_flag: std.sync.Shared<std.sync.Atomic<bool>>,
+    picker_pid: std.sync.Shared<std.sync.Atomic<i32>>,
+    events: std.sync.Shared<std.sync.Mutex<Vec<WorkerEvent>>>,
+    wake_w: i32,
+) needs { std.sys.Process, torr_app.ipc.IpcBridge } {
+    loop {
+        if (stop_flag.with { a => a.load(std.sync.Ordering.Acquire) }) { break }
+        let job = try { rx.recv()? } catch { _ => break }
+        match move job {
+            .Shutdown => break,
+            .Pick => {
+                if (stop_flag.with { a => a.load(std.sync.Ordering.Acquire) }) { break }
+                let args: Vec<str> = ["--file-selection", "--title=Open File or Torrent", "--file-filter=Torrents and media | *.torrent *.mkv *.mp4 *.webm *.mov *.avi *.mp3 *.flac *.m4a *.wav *.ogg *.opus *.epub *.pdf *.mobi *.azw3 *.cbz *.cbr *.cb7"]
+                match torr_app.ipc.run_capture_bounded("zenity", args, torr_app.ipc.MAX_PICKER_BYTES, 0u64, stop_flag, picker_pid) {
+                    .SpawnFailed => emit_event(events, wake_w, WorkerEvent.FilePick { path: "", missing: true }),
+                    .Aborted => emit_event(events, wake_w, WorkerEvent.FilePick { path: "", missing: false }),
+                    .Ok { code: 0, bytes } => {
+                        let picked = torr_app.ipc.strip_trailing_newlines(std.bytes.Bytes.into_str_lossy(move bytes))
+                        emit_event(events, wake_w, WorkerEvent.FilePick { path: move picked, missing: false })
+                    },
+                    .Ok { code: _, bytes: _ } => emit_event(events, wake_w, WorkerEvent.FilePick { path: "", missing: false }),
+                }
+            },
+        }
+    }
+}
+
 priv fn run_action_worker(
     sock_path: str,
     home_dir: str,
     rx: std.sync.Receiver<WorkerJob>,
+    stop_flag: std.sync.Shared<std.sync.Atomic<bool>>,
+    fetch_pid: std.sync.Shared<std.sync.Atomic<i32>>,
     events: std.sync.Shared<std.sync.Mutex<Vec<WorkerEvent>>>,
     wake_w: i32,
-) needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.os.Libc, torr_app.ipc.IpcBridge } {
+) needs { std.sys.Fs, std.sys.Net, std.sys.Dns, std.sys.Process, std.os.Libc, torr_app.ipc.IpcBridge } {
     loop {
+        if (stop_flag.with { a => a.load(std.sync.Ordering.Acquire) }) { break }
         let job = try { rx.recv()? } catch { _ => break }
         match move job {
             .Shutdown => break,
@@ -491,87 +711,75 @@ priv fn run_action_worker(
                 if fetch_cast(sock_path) is .Some((cs, _)) {
                     emit_event(events, wake_w, WorkerEvent.CastSync { snap: move cs, from_action: false })
                 }
-                let devs = fetch_tvs(sock_path)
-                emit_event(events, wake_w, WorkerEvent.TvsSync { devices: move devs, notify: false })
+                let (devs, err_msg) = fetch_tvs(sock_path)
+                emit_event(events, wake_w, WorkerEvent.TvsSync { devices: move devs, err: move err_msg, notify: false })
             },
             .ScanTvs { notify } => {
-                let devs = fetch_tvs(sock_path)
-                emit_event(events, wake_w, WorkerEvent.TvsSync { devices: move devs, notify })
+                let (devs, err_msg) = fetch_tvs(sock_path)
+                emit_event(events, wake_w, WorkerEvent.TvsSync { devices: move devs, err: move err_msg, notify })
             },
             .SyncLibrary => {
-                let (dd, lib, _) = fetch_library(sock_path)
-                emit_event(events, wake_w, WorkerEvent.LibrarySync { download_dir: move dd, items: move lib })
+                if !ensure_service(sock_path, home_dir) {
+                    emit_event(events, wake_w, WorkerEvent.FastSync { online: false, dl_bps: 0u64, transfers: [] })
+                    emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Download service is not running", is_err: true })
+                } else {
+                    emit_fast(events, wake_w, sock_path)
+                    emit_library(events, wake_w, sock_path)
+                }
             },
             .LaunchSource { source, target_ip, target_name, target_port } => {
-                let (online, _, _, _) = fetch_fast(sock_path)
-                if !online {
-                    let _ = torr_app.ipc.spawn_daemon(home_dir)
-                }
-                let is_torrent = source.starts_with("magnet:") || source.ends_with(".torrent") || source.len() == 40u64
-                if is_torrent {
-                    let p = std.bytes.Bytes.with_capacity(256u64)
-                    p.push_str("{\"source\":")
-                    torr_app.ipc.push_json_str(mut p, source)
-                    p.push_str(",\"stream_mode\":true,\"wait_ms\":8000}")
-                    match torr_app.ipc.call(sock_path, "POST", "/api/v1/torrents", .Some(std.bytes.Bytes.into_str_lossy(move p))) {
-                        .Some((code, body)) => {
-                            if code == 200u16 || code == 201u16 || code == 202u16 {
-                                let raw: [u8] = body
-                                let cur = std.json.Cursor.new(raw)
-                                let ih = try { cur.field("info_hash")?.as_str()? } catch { _ => "" }
-                                let st_s = try { cur.field("state")?.as_str()? } catch { _ => "" }
-                                let ckind = try { cur.field("content_kind")?.as_str()? } catch { _ => if st_s == "resolving" { "resolving" } else { "files" } }
-                                let (on, dl, tr, _) = fetch_fast(sock_path)
-                                emit_event(events, wake_w, WorkerEvent.FastSync { online: on, dl_bps: dl, transfers: move tr })
-                                // Auto-launch player/TV ONLY for video (or audio when casting to a TV).
-                                // Books, comics, music on Mac, archives, and resolving magnets download cleanly with zero VLC popups!
-                                if !ih.is_empty() && (ckind == "video" || (ckind == "audio" && !target_ip.is_empty())) {
-                                    exec_play_target(sock_path, .Some(ih), .None, ckind, target_ip, target_name, target_port, events, wake_w)
-                                } else {
-                                    let msg = if ckind == "audio" {
-                                        "Downloading audio..."
-                                    } else if ckind == "book" {
-                                        if st_s == "seeding" { "Book ready to read" } else { "Downloading book..." }
-                                    } else if ckind == "comic" {
-                                        "Downloading comic..."
-                                    } else if st_s == "resolving" || ckind == "resolving" {
-                                        "Added to downloads, finding peers..."
-                                    } else {
-                                        "Downloading files..."
-                                    }
-                                    emit_event(events, wake_w, WorkerEvent.ActionDone { msg: move msg, is_err: false })
-                                }
-                            } else {
-                                emit_event(events, wake_w, WorkerEvent.ActionDone { msg: torr_app.ipc.parse_error_msg(body, "Could not open that link"), is_err: true })
-                            }
-                        },
-                        .None => emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Could not start download", is_err: true }),
-                    }
-                } else {
-                    let lkind = infer_local_kind(source)
-                    exec_play_target(sock_path, .None, .Some(source), lkind, target_ip, target_name, target_port, events, wake_w)
-                }
+                run_add_source(sock_path, home_dir, source, target_ip, target_name, target_port, stop_flag, fetch_pid, events, wake_w)
             },
-            .PlayTransfer { hash, content_kind, target_ip, target_name, target_port } => {
-                exec_play_target(sock_path, .Some(hash), .None, content_kind, target_ip, target_name, target_port, events, wake_w)
+            .PlayTransfer { hash, content_kind, fallback_path, target_ip, target_name, target_port } => {
+                exec_play_target(sock_path, home_dir, .Some(hash), .None, fallback_path, content_kind, target_ip, target_name, target_port, events, wake_w)
             },
             .PlayFile { path, content_kind, target_ip, target_name, target_port } => {
-                exec_play_target(sock_path, .None, .Some(path), content_kind, target_ip, target_name, target_port, events, wake_w)
+                exec_play_target(sock_path, home_dir, .None, .Some(path), "", content_kind, target_ip, target_name, target_port, events, wake_w)
             },
             .TogglePause { hash, paused } => {
-                let act = if paused { "resume" } else { "pause" }
-                let _ = torr_app.ipc.call(sock_path, "POST", "/api/v1/torrents/$hash/$act", .None)
-                let (on, dl, tr, _) = fetch_fast(sock_path)
-                emit_event(events, wake_w, WorkerEvent.FastSync { online: on, dl_bps: dl, transfers: move tr })
+                if !torr_app.ipc.is_hex40(hash.clone()) {
+                    emit_event(events, wake_w, WorkerEvent.PauseReverted { hash: move hash, paused })
+                    emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Could not change that download", is_err: true })
+                } else if !ensure_service(sock_path, home_dir) {
+                    emit_event(events, wake_w, WorkerEvent.PauseReverted { hash: move hash, paused })
+                    emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Download service is not running", is_err: true })
+                } else {
+                    let act = if paused { "resume" } else { "pause" }
+                    match torr_app.ipc.call(sock_path, "POST", "/api/v1/torrents/$hash/$act", .None) {
+                        .Some((code, body)) => {
+                            emit_fast(events, wake_w, sock_path)
+                            if code != 200u16 {
+                                emit_event(events, wake_w, WorkerEvent.ActionDone { msg: err_text(body, "Could not change that download"), is_err: true })
+                            }
+                        },
+                        .None => {
+                            emit_event(events, wake_w, WorkerEvent.PauseReverted { hash: move hash, paused })
+                            emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Download service is not running", is_err: true })
+                        },
+                    }
+                }
             },
             .RemoveTransfer { hash, delete_files } => {
-                let del = if delete_files { "true" } else { "false" }
-                let _ = torr_app.ipc.call(sock_path, "DELETE", "/api/v1/torrents/$hash?delete_files=$del", .None)
-                let (on, dl, tr, _) = fetch_fast(sock_path)
-                emit_event(events, wake_w, WorkerEvent.FastSync { online: on, dl_bps: dl, transfers: move tr })
-                let (dd, lib, _) = fetch_library(sock_path)
-                emit_event(events, wake_w, WorkerEvent.LibrarySync { download_dir: move dd, items: move lib })
-                emit_event(events, wake_w, WorkerEvent.ActionDone { msg: if delete_files { "Deleted files" } else { "Removed from downloads" }, is_err: false })
+                if !torr_app.ipc.is_hex40(hash.clone()) {
+                    emit_fast(events, wake_w, sock_path)
+                    emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Could not remove that download", is_err: true })
+                } else if !ensure_service(sock_path, home_dir) {
+                    emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Download service is not running", is_err: true })
+                } else {
+                    let del = if delete_files { "true" } else { "false" }
+                    match torr_app.ipc.call(sock_path, "DELETE", "/api/v1/torrents/$hash?delete_files=$del", .None) {
+                        .Some((code, body)) => {
+                            emit_fast(events, wake_w, sock_path)
+                            emit_library(events, wake_w, sock_path)
+                            if code == 200u16 {
+                                emit_event(events, wake_w, WorkerEvent.ActionDone { msg: if delete_files { "Deleted files" } else { "Removed from downloads" }, is_err: false })
+                            } else {
+                                emit_event(events, wake_w, WorkerEvent.ActionDone { msg: err_text(body, "Could not remove that download"), is_err: true })
+                            }
+                        },
+                        .None => emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Download service is not running", is_err: true }),
+                    }
+                }
             },
             .CastControl { action, val } => {
                 let p = std.bytes.Bytes.with_capacity(128u64)
@@ -591,7 +799,7 @@ priv fn run_action_worker(
                                 emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Stopped casting", is_err: false })
                             }
                         } else {
-                            emit_event(events, wake_w, WorkerEvent.ActionDone { msg: torr_app.ipc.parse_error_msg(body, "Cast command failed"), is_err: true })
+                            emit_event(events, wake_w, WorkerEvent.ActionDone { msg: err_text(body, "Cast command failed"), is_err: true })
                         }
                     },
                     .None => emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Could not reach Cast device", is_err: true }),
@@ -606,20 +814,29 @@ priv fn run_action_worker(
                 }
             },
             .OpenPath { path } => {
-                torr_app.ipc.open_path(path)
+                if !torr_app.ipc.open_path(path) {
+                    emit_event(events, wake_w, WorkerEvent.ActionDone { msg: "Could not open it", is_err: true })
+                }
+            },
+            .ReadClipboard { to_field } => {
+                let text = torr_app.ipc.read_wl_paste(stop_flag, fetch_pid) ?? ""
+                emit_event(events, wake_w, WorkerEvent.ClipboardText { text, to_field })
             },
         }
     }
 }
 
-/// Dedicated Thread B: change-detecting adaptive background poller (0 wakeups & 0% CPU when unchanged!).
 priv fn run_live_poller(
     sock_path: str,
+    queue_dir: str,
     events: std.sync.Shared<std.sync.Mutex<Vec<WorkerEvent>>>,
     stop_flag: std.sync.Shared<std.sync.Atomic<bool>>,
     wake_w: i32,
-) needs { std.sys.Net, std.sys.Clock, std.os.Libc, torr_app.ipc.IpcBridge } {
-    std.time.sleep(std.time.millis(550i64))
+) needs { std.sys.Fs, std.sys.Net, std.sys.Clock, std.os.Libc, torr_app.ipc.IpcBridge } {
+    for _ in 0u64..11u64 {
+        if (stop_flag.with { a => a.load(std.sync.Ordering.Acquire) }) { return }
+        std.time.sleep(std.time.millis(50i64))
+    }
     let cycle: u64 = 0u64
     let last_cast_active = false
     let last_fast_sig = ""
@@ -628,6 +845,7 @@ priv fn run_live_poller(
     loop {
         if (stop_flag.with { a => a.load(std.sync.Ordering.Acquire) }) { break }
         cycle += 1u64
+        drain_local_queue(queue_dir.clone(), events, wake_w)
 
         let (online, dl_bps, transfers, fast_sig) = fetch_fast(sock_path)
         let has_active = !transfers.is_empty() || last_cast_active
@@ -636,7 +854,6 @@ priv fn run_live_poller(
             emit_event(events, wake_w, WorkerEvent.FastSync { online, dl_bps, transfers: move transfers })
         }
 
-        // Poll Cast status every 2 cycles while active (~1.6s) or every 4 cycles when idle (~7s)
         let want_cast_poll = online && ((last_cast_active && (cycle % 2u64 == 0u64)) || (cycle % 4u64 == 0u64))
         if want_cast_poll {
             if fetch_cast(sock_path) is .Some((cs, cast_sig)) {
@@ -648,7 +865,6 @@ priv fn run_live_poller(
             }
         }
 
-        // Periodic library scan every ~16s (only wakes UI if catalog revision/count changed)
         if online && (cycle % 18u64 == 0u64) {
             let (dd, lib, lib_sig) = fetch_library(sock_path)
             if lib_sig != last_lib_sig {
@@ -657,17 +873,13 @@ priv fn run_live_poller(
             }
         }
 
-        let sleep_steps: u64 = if has_active { 16u64 } else { 40u64 } // 800ms active, 2000ms idle
+        let sleep_steps: u64 = if has_active { 16u64 } else { 40u64 }
         for _ in 0u64..sleep_steps {
             if (stop_flag.with { a => a.load(std.sync.Ordering.Acquire) }) { return }
             std.time.sleep(std.time.millis(50i64))
         }
     }
 }
-
-// ============================================================================
-// UI Main Thread State Updates (100% In-Memory, <0.1ms!)
-// ============================================================================
 
 priv fn set_toast(mut st: AppState, msg: str, is_err: bool) {
     st.toast_msg = msg.clone()
@@ -679,9 +891,48 @@ priv fn dispatch_job(tx: std.sync.Sink<WorkerJob>, move job: WorkerJob) {
     let _ = tx.try_send(move job)
 }
 
+priv fn is_clipboard_auto_source(t: str) -> bool {
+    let low = torr_app.ipc.ascii_lower(t.clone())
+    if low.starts_with("magnet:") || low.starts_with("http://") || low.starts_with("https://") {
+        return true
+    }
+    if low.ends_with(".torrent") {
+        return true
+    }
+    if low.starts_with("file://") {
+        match torr_app.ipc.normalize_source(t, "") {
+            .Value { path } => return torr_app.ipc.ascii_lower(path).ends_with(".torrent"),
+            .InvalidFileUri => return false,
+        }
+    }
+    false
+}
+
+priv fn apply_clipboard_text(mut st: AppState, tx: std.sync.Sink<WorkerJob>, text: str, to_field: bool) {
+    if to_field {
+        let clean = ui.field_single_line(text)
+        if clean.is_empty() {
+            set_toast(mut st, "Your clipboard is empty", true)
+        } else {
+            let _ = st.input_field.paste(clean)
+        }
+        return
+    }
+    let t = text.trim().clone()
+    if t.is_empty() {
+        set_toast(mut st, "Your clipboard is empty", true)
+    } else if is_clipboard_auto_source(t.clone()) {
+        launch_source_async(mut st, tx, t)
+    } else {
+        st.input_field.set(ui.field_single_line(t))
+        set_toast(mut st, "Pasted from clipboard", false)
+    }
+}
+
 priv fn apply_worker_events(
     mut st: AppState,
     events: std.sync.Shared<std.sync.Mutex<Vec<WorkerEvent>>>,
+    tx: std.sync.Sink<WorkerJob>,
 ) {
     let batch: Vec<WorkerEvent> = std.sync.Shared.with_mutex(events, { mut q =>
         let out: Vec<WorkerEvent> = []
@@ -693,12 +944,15 @@ priv fn apply_worker_events(
     for i in 0u64..batch.len() {
         match batch[i].clone() {
             .FastSync { online, dl_bps, transfers } => {
+                if (st.daemon_online || !st.had_first_sync) && !online {
+                    set_toast(mut st, "Download service is not running", true)
+                }
+                st.had_first_sync = true
                 st.daemon_online = online
                 st.dl_bps = dl_bps
                 st.transfers = move transfers
             },
             .CastSync { snap, from_action } => {
-                // Avoid stale background polls overwriting fresh optimistic UI clicks/scrubs
                 if !from_action && now_ns < st.cast_optimistic_until_ns {
                     if snap.duration > 0.0 { st.cast_duration = snap.duration }
                     st.cast_sub_count = snap.sub_count
@@ -716,7 +970,6 @@ priv fn apply_worker_events(
                     if snap.duration > 0.0 { st.cast_duration = snap.duration }
                     st.cast_sub_count = snap.sub_count
                     st.cast_active_sub = snap.active_sub
-                    // If a Cast session is already live on startup, reflect that TV in the top-right pill
                     if !st.user_picked_output && st.target_ip.is_empty() && !snap.device_ip.is_empty() {
                         st.target_ip = snap.device_ip.clone()
                         st.target_name = snap.device.clone()
@@ -735,7 +988,7 @@ priv fn apply_worker_events(
                 if !download_dir.is_empty() { st.download_dir = move download_dir }
                 st.library = move items
             },
-            .TvsSync { devices, notify } => {
+            .TvsSync { devices, err, notify } => {
                 st.scanning_tvs = false
                 if !st.target_ip.is_empty() {
                     for j in 0u64..devices.len() {
@@ -748,7 +1001,15 @@ priv fn apply_worker_events(
                     }
                 }
                 if notify {
-                    set_toast(mut st, if devices.is_empty() { "No TVs found on Wi-Fi" } else { "Found ${devices.len()} TV(s) on Wi-Fi" }, false)
+                    if !devices.is_empty() {
+                        set_toast(mut st, "Found ${devices.len()} TV(s) on Wi-Fi", false)
+                    } else if torr_app.ipc.ascii_lower(err.clone()).contains("not available") {
+                        set_toast(mut st, "Casting is not available on Linux yet", false)
+                    } else if !err.is_empty() {
+                        set_toast(mut st, err, true)
+                    } else {
+                        set_toast(mut st, "No TVs found on Wi-Fi", false)
+                    }
                 }
                 st.devices = move devices
             },
@@ -756,6 +1017,39 @@ priv fn apply_worker_events(
                 st.busy_action = ""
                 if !msg.is_empty() {
                     set_toast(mut st, msg, is_err)
+                }
+            },
+            .SourceAdded { source } => {
+                if st.input_field.value.trim() == source.trim() {
+                    st.input_field.set("")
+                }
+                st.active_tab = 0u8
+                st.show_add = false
+                st.show_output_menu = false
+                st.row_menu = ""
+                st.confirm_remove = ""
+                st.busy_action = ""
+            },
+            .ExternalSource { source } => {
+                launch_source_async(mut st, tx, source)
+            },
+            .ClipboardText { text, to_field } => {
+                apply_clipboard_text(mut st, tx, text, to_field)
+            },
+            .FilePick { path, missing } => {
+                st.picking_file = false
+                if missing {
+                    set_toast(mut st, "File picker is not available", true)
+                } else if !path.is_empty() {
+                    launch_source_async(mut st, tx, path)
+                }
+            },
+            .PauseReverted { hash, paused } => {
+                for j in 0u64..st.transfers.len() {
+                    if st.transfers[j].info_hash == hash {
+                        st.transfers[j].paused = paused
+                        break
+                    }
                 }
             },
         }
@@ -767,12 +1061,13 @@ priv fn start_playback_request(
     tx: std.sync.Sink<WorkerJob>,
     hash_opt: Option<str>,
     file_opt: Option<str>,
+    fallback_path: str,
     content_kind: str,
 ) {
     let want_cast = !st.target_ip.is_empty() && is_castable_kind(content_kind)
     let already_our_cast = st.cast_active && st.cast_device == st.target_name
     if want_cast && st.target_busy && !st.allow_busy_tv && !already_our_cast {
-        set_toast(mut st, "${st.target_name} is in use. Click 'Play anyway' in the TV menu.", true)
+        set_toast(mut st, "${st.target_name} is in use. Click 'Play anyway' in the Play on menu.", true)
         st.show_output_menu = true
         return
     }
@@ -790,6 +1085,7 @@ priv fn start_playback_request(
         dispatch_job(tx, WorkerJob.PlayTransfer {
             hash: ih.clone(),
             content_kind: content_kind.clone(),
+            fallback_path: fallback_path.clone(),
             target_ip: move tip,
             target_name: st.target_name.clone(),
             target_port: st.target_port,
@@ -806,24 +1102,23 @@ priv fn start_playback_request(
 }
 
 priv fn launch_source_async(mut st: AppState, tx: std.sync.Sink<WorkerJob>, raw_src: str) {
-    let src = raw_src.trim()
-    if src.is_empty() {
+    if raw_src.trim().is_empty() {
         set_toast(mut st, "Paste a magnet link or choose a file first", true)
         return
     }
     let is_tv = !st.target_ip.is_empty()
     let already_our_cast = st.cast_active && st.cast_device == st.target_name
     if is_tv && st.target_busy && !st.allow_busy_tv && !already_our_cast {
-        set_toast(mut st, "${st.target_name} is in use. Click 'Play anyway' in the TV menu.", true)
+        set_toast(mut st, "${st.target_name} is in use. Click 'Play anyway' in the Play on menu.", true)
         st.show_output_menu = true
         return
     }
-    st.input_field.set("")
-    st.active_tab = 0u8
     st.show_output_menu = false
+    st.row_menu = ""
+    st.confirm_remove = ""
     st.busy_action = if is_tv { "Adding for ${st.target_name}..." } else { "Adding torrent..." }
     dispatch_job(tx, WorkerJob.LaunchSource {
-        source: move src,
+        source: raw_src.clone(),
         target_ip: st.target_ip.clone(),
         target_name: st.target_name.clone(),
         target_port: st.target_port,
@@ -834,20 +1129,21 @@ priv fn handle_msg(
     mut st: AppState,
     move msg: Msg,
     tx: std.sync.Sink<WorkerJob>,
+    picker_tx: std.sync.Sink<PickerJob>,
     events: std.sync.Shared<std.sync.Mutex<Vec<WorkerEvent>>>,
     wake_r: i32,
-) needs { std.sys.Env, torr_app.ipc.IpcBridge, torr_app.ipc.MacUiBridge } {
+    window_host: u64,
+) needs { std.sys.Env, ui.WindowHost, torr_app.ipc.IpcBridge, torr_app.ipc.MacUiBridge } {
     match move msg {
         .WorkerReady => {
             torr_app.ipc.drain_wake(wake_r)
-            apply_worker_events(mut st, events)
+            apply_worker_events(mut st, events, tx)
         },
         .UiTick => {
             if st.toast_ticks > 0u64 {
                 st.toast_ticks -= 1u64
                 if st.toast_ticks == 0u64 { st.toast_msg = "" }
             }
-            // Smooth local 1Hz Cast playback clock between background TV polls
             if st.cast_active && st.cast_state == "PLAYING" && st.pending_seek_secs.is_none() {
                 st.cast_time += 1.0
                 if st.cast_duration > 0.0 && st.cast_time > st.cast_duration {
@@ -868,24 +1164,43 @@ priv fn handle_msg(
         },
         .SelectTab { tab } => {
             st.active_tab = tab
+            st.show_add = false
             st.show_output_menu = false
+            st.row_menu = ""
             st.confirm_remove = ""
             if tab == 1u8 { dispatch_job(tx, WorkerJob.SyncLibrary) }
         },
+        .OpenAddView => {
+            st.active_tab = 0u8
+            st.show_add = true
+            st.show_output_menu = false
+            st.row_menu = ""
+            st.confirm_remove = ""
+        },
+        .ToggleRowMenu { key } => {
+            st.show_output_menu = false
+            st.confirm_remove = ""
+            if st.row_menu == key { st.row_menu = "" } else { st.row_menu = move key }
+        },
+        .CloseMenus => {
+            st.show_output_menu = false
+            st.row_menu = ""
+            st.confirm_remove = ""
+        },
+        .Nothing => {},
         .ToggleOutputMenu => {
+            st.row_menu = ""
+            st.confirm_remove = ""
             st.show_output_menu = !st.show_output_menu
             if st.show_output_menu {
                 st.scanning_tvs = true
                 dispatch_job(tx, WorkerJob.ScanTvs { notify: false })
             }
         },
-        .CloseOutputMenu => {
-            st.show_output_menu = false
-        },
         .SelectMac => {
             st.user_picked_output = true
             st.target_ip = ""
-            st.target_name = "This Mac"
+            st.target_name = "This computer"
             st.target_port = 0u64
             st.target_busy = false
             st.target_status = ""
@@ -911,34 +1226,43 @@ priv fn handle_msg(
             let _ = st.input_field.apply_change(change)
         },
         .PasteAndWatch => {
-            let clip = torr_app.ipc.read_clipboard()
-            if clip.is_empty() {
-                set_toast(mut st, "Your clipboard is empty", true)
-            } else if clip.starts_with("magnet:") || clip.ends_with(".torrent") || clip.starts_with("/") {
-                launch_source_async(mut st, tx, clip)
+            let clip_opt = ui.engine.host_clipboard_read(window_host)
+            if clip_opt is .Some(clip) && !clip.is_empty() {
+                apply_clipboard_text(mut st, tx, clip, false)
             } else {
-                st.input_field.set(clip)
-                set_toast(mut st, "Pasted from clipboard", false)
+                dispatch_job(tx, WorkerJob.ReadClipboard { to_field: false })
+            }
+        },
+        .PasteIntoField => {
+            let clip_opt = ui.engine.host_clipboard_read(window_host)
+            if clip_opt is .Some(clip) && !clip.is_empty() {
+                apply_clipboard_text(mut st, tx, clip, true)
+            } else {
+                dispatch_job(tx, WorkerJob.ReadClipboard { to_field: true })
             }
         },
         .OpenFilePicker => {
-            let chosen = torr_app.ipc.pick_file()
-            if !chosen.is_empty() { launch_source_async(mut st, tx, chosen) }
+            if !st.picking_file {
+                st.picking_file = true
+                let _ = picker_tx.try_send(PickerJob.Pick)
+            }
         },
         .WatchInput => {
             let s = st.input_field.value.clone()
             launch_source_async(mut st, tx, s)
         },
         .WatchTransfer { hash, content_kind } => {
-            start_playback_request(mut st, tx, .Some(hash), .None, content_kind)
+            start_playback_request(mut st, tx, .Some(hash), .None, "", content_kind)
         },
         .OpenTransferFolder { path } => {
+            st.row_menu = ""
+            st.confirm_remove = ""
             if !path.is_empty() {
                 dispatch_job(tx, WorkerJob.OpenPath { path: move path })
             }
         },
         .TogglePause { hash, paused } => {
-            // Instant optimistic flip on frame 0
+            if !torr_app.ipc.is_hex40(hash.clone()) { return }
             for i in 0u64..st.transfers.len() {
                 if st.transfers[i].info_hash == hash {
                     st.transfers[i].paused = !paused
@@ -947,10 +1271,11 @@ priv fn handle_msg(
             }
             dispatch_job(tx, WorkerJob.TogglePause { hash: move hash, paused })
         },
-        .AskRemove { hash } => { st.confirm_remove = move hash },
+        .AskRemove { key } => { st.confirm_remove = move key },
         .ConfirmRemove { hash, delete_files } => {
             st.confirm_remove = ""
-            // Optimistically hide removed item immediately
+            st.row_menu = ""
+            if !torr_app.ipc.is_hex40(hash.clone()) { return }
             let kept: Vec<TransferItem> = []
             for i in 0u64..st.transfers.len() {
                 if st.transfers[i].info_hash != hash {
@@ -965,12 +1290,20 @@ priv fn handle_msg(
             if content_kind == "files" || (content_kind == "comic" && file_path.is_empty()) {
                 let target = if !dir_path.is_empty() { dir_path } else { file_path }
                 if !target.is_empty() { dispatch_job(tx, WorkerJob.OpenPath { path: move target }) }
+            } else if content_kind == "video" || content_kind == "audio" {
+                if torr_app.ipc.is_hex40(hash.clone()) {
+                    start_playback_request(mut st, tx, .Some(hash), .None, file_path, content_kind)
+                } else if !file_path.is_empty() {
+                    start_playback_request(mut st, tx, .None, .Some(file_path), "", content_kind)
+                } else if !dir_path.is_empty() {
+                    dispatch_job(tx, WorkerJob.OpenPath { path: move dir_path })
+                }
             } else if !file_path.is_empty() {
-                start_playback_request(mut st, tx, .None, .Some(file_path), content_kind)
+                dispatch_job(tx, WorkerJob.OpenPath { path: move file_path })
             } else if !dir_path.is_empty() {
                 dispatch_job(tx, WorkerJob.OpenPath { path: move dir_path })
-            } else {
-                start_playback_request(mut st, tx, .Some(hash), .None, content_kind)
+            } else if torr_app.ipc.is_hex40(hash.clone()) {
+                start_playback_request(mut st, tx, .Some(hash), .None, "", content_kind)
             }
         },
         .OpenDownloadsFolder => {
@@ -1024,7 +1357,8 @@ priv fn handle_msg(
         },
         .DismissAll => {
             if st.show_output_menu { st.show_output_menu = false }
-            else if !st.confirm_remove.is_empty() { st.confirm_remove = "" }
+            else if !st.row_menu.is_empty() { st.row_menu = ""; st.confirm_remove = "" }
+            else if st.show_add { st.show_add = false }
             else if !st.toast_msg.is_empty() { st.toast_msg = ""; st.toast_ticks = 0u64 }
         },
         .DismissToast => {
@@ -1034,786 +1368,121 @@ priv fn handle_msg(
     }
 }
 
-// ============================================================================
-// Pure Metal GPU UI (`draw`)
-// ============================================================================
-
-/// Faceted crimson Ruby Drop via `v.canvas_static` (zero callback work on hover/hit probes!).
-priv fn draw_logo_mark(mut v: ui.View<Msg>, key: str, sz: f32) {
-    let s = sz / 32.0
-    v.canvas_static(key, ui.Size { w: sz, h: sz }, { mut c =>
-        let bright = ui.Color.from_rgb(0xff5263u32, 1.0)
-        let mid    = ui.Color.from_rgb(0xe52035u32, 1.0)
-        let deep   = ui.Color.from_rgb(0xb50e22u32, 1.0)
-        let dark   = ui.Color.from_rgb(0x880818u32, 1.0)
-        let top  = ui.canvas.Pt { x: 16.0 * s, y: 1.8 * s }
-        let ul   = ui.canvas.Pt { x: 9.2 * s,  y: 11.4 * s }
-        let l0   = ui.canvas.Pt { x: 5.8 * s,  y: 19.6 * s }
-        let bl   = ui.canvas.Pt { x: 9.0 * s,  y: 26.8 * s }
-        let bot  = ui.canvas.Pt { x: 16.0 * s, y: 30.2 * s }
-        let br   = ui.canvas.Pt { x: 23.2 * s, y: 26.6 * s }
-        let r0   = ui.canvas.Pt { x: 26.2 * s, y: 19.6 * s }
-        let ur   = ui.canvas.Pt { x: 22.8 * s, y: 11.6 * s }
-        let cr   = ui.canvas.Pt { x: 15.2 * s, y: 10.2 * s }
-        let p0   = ui.canvas.Pt { x: 12.2 * s, y: 12.6 * s }
-        let p1   = ui.canvas.Pt { x: 21.8 * s, y: 18.4 * s }
-        let p2   = ui.canvas.Pt { x: 12.2 * s, y: 24.0 * s }
-        c.tri(top, cr, ul, bright, mid, mid, 0u32)
-        c.tri(top, ur, cr, bright, bright, mid, 0u32)
-        c.tri(cr, ur, r0, bright, bright, mid, 0u32)
-        c.tri(cr, r0, p1, bright, mid, bright, 0u32)
-        c.tri(cr, p1, p0, mid, bright, mid, 0u32)
-        c.tri(ul, cr, p0, mid, mid, deep, 0u32)
-        c.tri(ul, p0, l0, mid, deep, mid, 0u32)
-        c.tri(l0, p0, p2, mid, deep, deep, 0u32)
-        c.tri(l0, p2, bl, deep, deep, dark, 0u32)
-        c.tri(bl, p2, bot, deep, mid, dark, 0u32)
-        c.tri(bot, p2, p1, mid, bright, bright, 0u32)
-        c.tri(bot, p1, br, deep, mid, dark, 0u32)
-        c.tri(br, p1, r0, deep, mid, mid, 0u32)
-    })
-}
-
-priv fn draw_app_icon(mut v: ui.View<Msg>, key: str, sz: f32) {
-    v.icon(key, "/Applications/BloodTorrent.app", ui.Size { w: sz, h: sz }, ui.IconSpec {
-        kind: ui.IconKind.File,
-        tint: ui.IconTint.Native {},
-    })
-}
-
-priv fn draw_icon(mut v: ui.View<Msg>, key: str, sym: str, pt: f32, col: ui.Color) {
-    v.icon(key, sym, ui.Size { w: pt + 2.0, h: pt + 2.0 }, ui.IconSpec {
-        pt_size: pt,
-        weight: 1u8,
-        tint: ui.IconTint.Color { color: col },
-    })
-}
-
-priv fn trunc_label(s: str, max_bytes: u64) -> str {
-    if s.len() <= max_bytes { return s.clone() }
-    let raw: [u8] = s
-    let cut = max_bytes
-    while cut > 0u64 && (raw[cut] & 0xC0u8) == 0x80u8 {
-        cut -= 1u64
-    }
-    "${s[0..cut]}..."
-}
-
-priv fn fmt_eta(secs: u64) -> str {
-    if secs == 0u64 { return "" }
-    if secs < 60u64 { return "${secs}s left" }
-    let m = secs / 60u64
-    if m < 60u64 { return "${m}m left" }
-    let h = m / 60u64
-    let rem_m = m % 60u64
-    "${h}h ${rem_m}m left"
-}
-
-priv fn kind_icon_name(kind: str) -> str {
-    if kind == "video" { "film" }
-    else if kind == "audio" { "music.note" }
-    else if kind == "book" { "book.closed" }
-    else if kind == "comic" { "photo.stack" }
-    else if kind == "resolving" { "arrow.down.circle" }
-    else { "doc.zipper" }
-}
-
-priv fn kind_badge_text(kind: str, format_label: str, file_count: u64) -> str {
-    let base = if !format_label.is_empty() {
-        format_label.clone()
-    } else if kind == "video" {
-        "VIDEO"
-    } else if kind == "audio" {
-        "AUDIO"
-    } else if kind == "book" {
-        "BOOK"
-    } else if kind == "comic" {
-        "COMIC"
-    } else if kind == "resolving" {
-        ""
-    } else {
-        "FILES"
-    }
-    if base.is_empty() { return "" }
-    if file_count > 1u64 { "$base · $file_count files" } else { base }
-}
-
-priv fn kind_done_verb(kind: str) -> str {
-    if kind == "video" { "Ready to watch" }
-    else if kind == "audio" { "Ready to listen" }
-    else if kind == "book" { "Ready to read" }
-    else if kind == "comic" { "Ready to read" }
-    else { "Downloaded" }
-}
-
-/// Fluid responsive progress bar using a 2-column fractional grid (never breaks on window resize!).
-priv fn draw_fluid_progress(mut v: ui.View<Msg>, key: str, pct: f64, done: bool) {
-    let frac = ui.clamp01((pct / 100.0).to_f32())
-    let rest = 1.0 - frac
-    let cols: [ui.GridTrack; 2] = if frac <= 0.002 {
-        [.Fixed { pt: 0.0 }, .Fr { n: 1.0 }]
-    } else if rest <= 0.002 {
-        [.Fr { n: 1.0 }, .Fixed { pt: 0.0 }]
-    } else {
-        [.Fr { n: frac }, .Fr { n: rest }]
-    }
-    let rail_st = v.style(ui.Style { corners: .Capsule, bg: .Some(c_rail()), clip_children: true })
-    let fill_st = v.style(ui.Style {
-        corners: .Capsule,
-        bg: .Some(if done { c_green() } else { c_crimson() }),
-        opacity: if frac > 0.002 { 1.0 } else { 0.0 },
-        animate: true,
-        transition: .Curve(ui.motion.SETTLE.enter),
-    })
-    v.grid(key, ui.Box { w: .Fill, h: .Fixed { pt: 5.0 }, style: rail_st }, cols, { mut v =>
-        v.rect("fill", ui.Box { w: .Fill, h: .Fixed { pt: 5.0 }, style: fill_st })
-        v.spacer("rest", .Fill, .Fixed { pt: 5.0 })
-    })
-}
-
-priv fn draw_app(st: AppState, mut v: ui.View<Msg>) {
-    // Native macOS keyboard shortcuts (pkg/ui automatically gives focused text fields precedence!)
-    v.key(ui.KeyIn.Char { ch: 49u32 }, ui.Mods { cmd: true }, Msg.SelectTab { tab: 0u8 })
-    v.key(ui.KeyIn.Char { ch: 50u32 }, ui.Mods { cmd: true }, Msg.SelectTab { tab: 1u8 })
-    v.key(ui.KeyIn.Char { ch: 111u32 }, ui.Mods { cmd: true }, Msg.OpenFilePicker)
-    v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { cmd: true, shift: true }, Msg.PasteAndWatch)
-    v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.DismissAll)
-    if st.cast_active {
-        v.key(ui.KeyIn.Char { ch: 32u32 }, ui.Mods {}, Msg.CastTogglePlayPause)
-        v.key(ui.KeyIn.Left, ui.Mods {}, Msg.CastSeekDelta { delta: -15.0 })
-        v.key(ui.KeyIn.Right, ui.Mods {}, Msg.CastSeekDelta { delta: 15.0 })
-    }
-
-    let snap_t = ui.Transition.Curve(ui.motion.SNAP.enter)
-    let quick_t = ui.Transition.Curve(ui.motion.SWIFT.enter)
-
-    let st_root = v.style(ui.Style { bg: .Some(c_bg()) })
-    let st_bar = v.style(ui.Style { bg: .Some(c_bar()), pad: ui.Insets { left: 16.0, top: 12.0, right: 20.0, bottom: 10.0 } })
-    let st_line = v.style(ui.Style { bg: .Some(c_border()) })
-    let st_wordmark = v.style(ui.Style { color: .Some(c_white()), font: ui.Font { size_pt: 14.5, face: ui.FACE_BOLD } })
-    let st_seg = v.style(ui.Style {
-        bg: .Some(c_bg()), border: .Some(c_border()), border_w: 1.0,
-        radius: 9.0, corners: .Squircle, pad: ui.Insets.all(3.0),
-    })
-    let st_seg_on = v.style(ui.Style {
-        bg: .Some(c_card_hi()), border: .Some(ui.Color.from_rgb(0xffffffu32, 0.09)), border_w: 1.0,
-        radius: 6.5, corners: .Squircle, pad: ui.Insets.xy(16.0, 5.0),
-        color: .Some(c_white()), font: ui.Font { size_pt: 12.5, face: ui.FACE_SEMIBOLD },
-        text_trim: .Cap, animate: true, transition: quick_t,
-    })
-    let st_seg_off = v.style(ui.Style {
-        bg: .Some(ui.Color.clear()), hover_bg: .Some(c_card()), pressed_bg: .Some(c_card_hi()),
-        radius: 6.5, corners: .Squircle, pad: ui.Insets.xy(16.0, 5.0),
-        color: .Some(c_sub()), hover_color: .Some(c_white()), font: ui.Font { size_pt: 12.5, face: ui.FACE_MEDIUM },
-        text_trim: .Cap, animate: true, transition: quick_t,
-    })
-    let st_out_btn = v.style(ui.Style {
-        bg: .Some(c_card()), hover_bg: .Some(c_card_hi()), pressed_bg: .Some(c_card_press()),
-        border: .Some(c_border()), hover_border: .Some(c_border_hi()),
-        border_w: 1.0, radius: 8.5, corners: .Squircle, pad: ui.Insets.xy(11.0, 6.0),
-        animate: true, transition: quick_t,
-    })
-    let st_out_btn_tv = v.style(ui.Style {
-        bg: .Some(c_crimson_soft()), hover_bg: .Some(ui.Color.from_rgb(0xe5283bu32, 0.24)),
-        pressed_bg: .Some(ui.Color.from_rgb(0xe5283bu32, 0.30)),
-        border: .Some(c_crimson_ring()), border_w: 1.0, radius: 8.5, corners: .Squircle,
-        pad: ui.Insets.xy(11.0, 6.0), animate: true, transition: quick_t,
-    })
-    let st_stage = v.style(ui.Style {
-        bg: .Some(c_card()), border: .Some(c_border()), border_w: 1.0,
-        radius: 18.0, corners: .Squircle, pad: ui.Insets.xy(36.0, 34.0),
-        shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.28,
-    })
-    let st_card = v.style(ui.Style {
-        bg: .Some(c_card()), border: .Some(c_border()), border_w: 1.0,
-        radius: 13.0, corners: .Squircle, pad: ui.Insets.all(18.0),
-        fade_enter: true, enter_dy: 6.0, animate: true, transition: snap_t,
-    })
-    let st_dev_on = v.style(ui.Style {
-        bg: .Some(c_crimson_soft()), hover_bg: .Some(ui.Color.from_rgb(0xe5283bu32, 0.24)),
-        pressed_bg: .Some(ui.Color.from_rgb(0xe5283bu32, 0.30)),
-        border: .Some(c_crimson_ring()), border_w: 1.0, radius: 10.0, corners: .Squircle,
-        pad: ui.Insets.xy(12.0, 9.0), animate: true, transition: quick_t,
-    })
-    let st_dev_off = v.style(ui.Style {
-        bg: .Some(c_input()), hover_bg: .Some(c_card_hi()), pressed_bg: .Some(c_card_press()),
-        border: .Some(c_border()), hover_border: .Some(c_border_hi()),
-        border_w: 1.0, radius: 10.0, corners: .Squircle, pad: ui.Insets.xy(12.0, 9.0),
-        animate: true, transition: quick_t,
-    })
-    let st_input = v.style(ui.Style {
-        bg: .Some(c_input()), border: .Some(c_border_hi()),
-        hover_border: .Some(ui.Color.from_rgb(0x4d4d60u32, 1.0)),
-        pressed_border: .Some(c_crimson()), border_w: 1.0,
-        radius: 10.0, corners: .Squircle, pad: ui.Insets.xy(14.0, 10.0),
-        color: .Some(c_white()), caret_ink: .Some(c_crimson_hi()),
-        font: ui.Font { size_pt: 13.5, face: ui.FACE_REGULAR },
-    })
-    let st_cta = v.style(ui.Style {
-        bg: .Some(c_crimson()), hover_bg: .Some(c_crimson_hi()), pressed_bg: .Some(c_crimson_deep()),
-        radius: 10.0, corners: .Squircle, pad: ui.Insets.xy(18.0, 10.0),
-        shadow_blur: 10.0, shadow_dy: 2.0, shadow_alpha: 0.24,
-        animate: true, transition: quick_t,
-    })
-    let st_ghost_btn = v.style(ui.Style {
-        bg: .Some(c_card_hi()), hover_bg: .Some(c_card_press()), pressed_bg: .Some(ui.Color.from_rgb(0x2c2c38u32, 1.0)),
-        border: .Some(c_border()), hover_border: .Some(c_border_hi()),
-        border_w: 1.0, radius: 9.0, corners: .Squircle, pad: ui.Insets.xy(14.0, 8.0),
-        animate: true, transition: quick_t,
-    })
-    let st_sm_btn = v.style(ui.Style {
-        bg: .Some(c_card_hi()), hover_bg: .Some(c_card_press()), pressed_bg: .Some(ui.Color.from_rgb(0x2d2d39u32, 1.0)),
-        border: .Some(c_border()), hover_border: .Some(c_border_hi()), border_w: 1.0,
-        radius: 7.5, corners: .Squircle, pad: ui.Insets.xy(11.0, 6.0),
-        color: .Some(c_white()), font: ui.Font { size_pt: 12.0, face: ui.FACE_MEDIUM },
-        text_trim: .Cap, animate: true, transition: quick_t,
-    })
-    let st_sm_red = v.style(ui.Style {
-        bg: .Some(c_crimson()), hover_bg: .Some(c_crimson_hi()), pressed_bg: .Some(c_crimson_deep()),
-        radius: 7.5, corners: .Squircle, pad: ui.Insets.xy(12.0, 6.0),
-        color: .Some(c_white()), font: ui.Font { size_pt: 12.0, face: ui.FACE_SEMIBOLD },
-        text_trim: .Cap, animate: true, transition: quick_t,
-    })
-    let st_hero_h1 = v.style(ui.Style { color: .Some(c_white()), font: ui.Font { size_pt: 28.0, face: ui.FACE_BOLD, align: ui.TextAlign.Center } })
-    let st_hero_sub = v.style(ui.Style { color: .Some(c_sub()), font: ui.Font { size_pt: 14.0, face: ui.FACE_REGULAR, align: ui.TextAlign.Center } })
-    let st_h2 = v.style(ui.Style { color: .Some(c_white()), font: ui.Font { size_pt: 14.5, face: ui.FACE_SEMIBOLD } })
-    let st_label = v.style(ui.Style { color: .Some(c_white()), font: ui.Font { size_pt: 13.0, face: ui.FACE_SEMIBOLD }, inherit_hover: true })
-    let st_btn_txt = v.style(ui.Style { color: .Some(c_white()), font: ui.Font { size_pt: 13.0, face: ui.FACE_MEDIUM }, inherit_hover: true })
-    let st_sub_txt = v.style(ui.Style { color: .Some(c_sub()), font: ui.Font { size_pt: 12.5, face: ui.FACE_REGULAR } })
-    let st_sel_sub = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0xe8b4bau32, 1.0)), font: ui.Font { size_pt: 11.5, face: ui.FACE_MEDIUM } })
-    let st_muted_txt = v.style(ui.Style { color: .Some(c_muted()), font: ui.Font { size_pt: 11.5, face: ui.FACE_MEDIUM } })
-    let st_mono_time = v.style(ui.Style { color: .Some(c_sub()), font: ui.Font { size_pt: 11.5, face: ui.FACE_TABULAR_MONO } })
-    let st_speed_txt = v.style(ui.Style { color: .Some(c_crimson_hi()), font: ui.Font { size_pt: 12.0, face: ui.FACE_TABULAR_MONO } })
-    let st_green_txt = v.style(ui.Style { color: .Some(c_green()), font: ui.Font { size_pt: 11.5, face: ui.FACE_MEDIUM } })
-    let st_amber_txt = v.style(ui.Style { color: .Some(c_amber()), font: ui.Font { size_pt: 11.5, face: ui.FACE_MEDIUM } })
-    let st_dot_green = v.style(ui.Style { bg: .Some(c_green()), corners: .Circle })
-    let st_dot_amber = v.style(ui.Style { bg: .Some(c_amber()), corners: .Circle })
-    let st_dot_red = v.style(ui.Style { bg: .Some(c_crimson_hi()), corners: .Circle })
-    let st_warn_bar = v.style(ui.Style {
-        bg: .Some(c_amber_soft()), border: .Some(ui.Color.from_rgb(0xf2ab3eu32, 0.35)), border_w: 1.0,
-        radius: 10.0, corners: .Squircle, pad: ui.Insets.xy(12.0, 9.0),
-    })
-    let st_toast_ok = v.style(ui.Style {
-        bg: .Some(c_card_hi()), border: .Some(c_border_hi()), border_w: 1.0,
-        radius: 10.0, corners: .Squircle, pad: ui.Insets.xy(14.0, 9.0),
-        shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.32,
-        fade_enter: true, fade_exit: true, enter_dy: 6.0, animate: true, transition: quick_t,
-    })
-    let st_toast_err = v.style(ui.Style {
-        bg: .Some(ui.Color.from_rgb(0x281317u32, 1.0)), border: .Some(c_crimson_ring()), border_w: 1.0,
-        radius: 10.0, corners: .Squircle, pad: ui.Insets.xy(14.0, 9.0),
-        shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.36,
-        fade_enter: true, fade_exit: true, enter_dy: 6.0, animate: true, transition: quick_t,
-    })
-    let st_remote = v.style(ui.Style {
-        bg: .Some(c_bar()), pad: ui.Insets.xy(22.0, 12.0),
-        fade_enter: true, enter_dy: 10.0, animate: true, transition: snap_t,
-    })
-    let st_badge_pill = v.style(ui.Style {
-        bg: .Some(c_input()), border: .Some(c_border()), border_w: 1.0,
-        radius: 5.5, corners: .Squircle, pad: ui.Insets.xy(7.0, 2.5),
-    })
-    let st_badge_txt = v.style(ui.Style {
-        color: .Some(c_sub()), font: ui.Font { size_pt: 10.5, face: ui.FACE_TABULAR_MONO },
-    })
-    let st_scroll = v.style(ui.Style { overscroll: .Stretch })
-
-    let is_tv = !st.target_ip.is_empty()
-    let is_busy = !st.busy_action.is_empty()
-    let out_label = if is_tv { st.target_name } else { "This Mac" }
-    let watch_lbl = if st.transfers.is_empty() { "Downloads" } else { "Downloads (${st.transfers.len()})" }
-    let lib_lbl = if st.library.is_empty() { "Library" } else { "Library (${st.library.len()})" }
-
-    v.stack("window-stack", ui.Box { style: st_root, w: .Fill, h: .Fill }, { mut v =>
-        v.col("root", ui.Box { w: .Fill, h: .Fill }, { mut v =>
-            // ---- TOP BAR: unified macOS titlebar with mathematically centered tabs ----
-            v.row("bar", ui.Box { style: st_bar, w: .Fill, h: .Hug, align: .Center, gap: 12.0 }, { mut v =>
-                v.row("brand-row", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 9.0, pad: ui.Insets { left: 74.0, top: 0.0, right: 0.0, bottom: 0.0 } }, { mut v =>
-                    draw_logo_mark(mut v, "hdr-logo", 20.0)
-                    v.text("hdr-name", "BloodTorrent", st_wordmark)
-                })
-
-                v.row("tabs", ui.Box { style: st_seg, w: .Hug, h: .Hug, align: .Center, gap: 3.0 }, { mut v =>
-                    v.button_styled("tab-w", watch_lbl, if st.active_tab == 0u8 { st_seg_on } else { st_seg_off }, Msg.SelectTab { tab: 0u8 })
-                    v.button_styled("tab-l", lib_lbl, if st.active_tab == 1u8 { st_seg_on } else { st_seg_off }, Msg.SelectTab { tab: 1u8 })
-                })
-
-                v.row("bar-r", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .End, gap: 10.0 }, { mut v =>
-                    if is_busy {
-                        v.row("busy-pill", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 6.0 }, { mut v =>
-                            ui.kit.spinner(mut v, "busy-spin", 13.0, c_crimson_hi())
-                            v.text("busy-txt", st.busy_action, st_muted_txt)
-                        })
-                    } else if st.dl_bps > 0u64 {
-                        v.text("spd", "↓ ${torr_app.ipc.fmt_speed(st.dl_bps)}", st_speed_txt)
-                    }
-                    v.row("out-pick", ui.Box { style: if is_tv { st_out_btn_tv } else { st_out_btn }, w: .Hug, h: .Hug, align: .Center, gap: 7.0 }, { mut v =>
-                        draw_icon(mut v, "out-ic", if is_tv { "tv" } else { "laptopcomputer" }, 13.0, if is_tv { c_crimson_hi() } else { c_sub() })
-                        v.text("out-nm", out_label, st_btn_txt)
-                        if st.cast_active && is_tv && st.cast_device == st.target_name {
-                            v.rect("out-live", ui.Box { style: st_dot_red, w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 } })
-                        }
-                        draw_icon(mut v, "out-ch", "chevron.down", 10.0, c_muted())
-                    })
-                    v.on_click(Msg.ToggleOutputMenu)
-                })
-            })
-            v.rect("bar-sep", ui.Box { style: st_line, w: .Fill, h: .Fixed { pt: 1.0 } })
-
-            // ---- MAIN STAGE ----
-            if st.active_tab == 0u8 && st.transfers.is_empty() {
-                v.col("hero-wrap", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(24.0, 20.0), gap: 16.0 }, { mut v =>
-                    v.col("hero", ui.Box { style: st_stage, w: .Fixed { pt: 700.0 }, h: .Hug, align: .Center, gap: 16.0 }, { mut v =>
-                        draw_app_icon(mut v, "hero-logo", 68.0)
-                        v.col("hero-copy", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 6.0 }, { mut v =>
-                            v.text("h-t", "Drop a magnet. Stream or download.", st_hero_h1)
-                            v.text("h-s", "Movies and music stream instantly on your Mac or TV. Books, comics, and files save straight to your library.", st_hero_sub)
-                        })
-
-                        v.row("hero-bar", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0 }, { mut v =>
-                            v.text_field("src-in", "Paste a magnet link...", st.input_field, ui.FieldSpec {
-                                w: .Fill, h: .Fixed { pt: 42.0 }, style: st_input,
-                            }, { move ch => Msg.FieldEdit { change: move ch } })
-                            v.on_key(ui.KeyIn.Enter, ui.Mods {}, Msg.WatchInput)
-                            v.row("go-btn", ui.Box { style: st_cta, w: .Hug, h: .Fixed { pt: 42.0 }, align: .Center, gap: 8.0 }, { mut v =>
-                                if is_busy {
-                                    ui.kit.spinner(mut v, "go-sp", 14.0, c_white())
-                                } else {
-                                    draw_icon(mut v, "go-ic", if is_tv { "tv" } else { "plus" }, 13.0, c_white())
-                                }
-                                v.text("go-t", if is_tv { "Cast" } else { "Add" }, st_label)
-                            })
-                            v.on_click(Msg.WatchInput)
-                        })
-
-                        v.row("quick-row", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 10.0 }, { mut v =>
-                            v.row("q-paste", ui.Box { style: st_ghost_btn, w: .Hug, h: .Hug, align: .Center, gap: 7.0 }, { mut v =>
-                                draw_icon(mut v, "qp-i", "doc.on.clipboard", 13.0, c_sub())
-                                v.text("qp-t", "Paste from Clipboard", st_btn_txt)
-                            })
-                            v.on_click(Msg.PasteAndWatch)
-
-                            v.row("q-open", ui.Box { style: st_ghost_btn, w: .Hug, h: .Hug, align: .Center, gap: 7.0 }, { mut v =>
-                                draw_icon(mut v, "qo-i", "folder", 13.0, c_sub())
-                                v.text("qo-t", "Open File or Torrent...", st_btn_txt)
-                            })
-                            v.on_click(Msg.OpenFilePicker)
-                        })
-
-                        v.rect("hero-div", ui.Box { style: st_line, w: .Fill, h: .Fixed { pt: 1.0 } })
-                        v.col("where-box", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0 }, { mut v =>
-                            v.row("where-hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }, { mut v =>
-                                v.text("w-lbl", "WHERE TO WATCH", st_muted_txt)
-                                v.row("w-scan", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 5.0 }, { mut v =>
-                                    if st.scanning_tvs {
-                                        ui.kit.spinner(mut v, "ws-sp", 11.0, c_muted())
-                                    } else {
-                                        draw_icon(mut v, "ws-i", "arrow.clockwise", 11.0, c_muted())
-                                    }
-                                    v.text("ws-t", if st.scanning_tvs { "Scanning..." } else { "Scan Wi-Fi" }, st_muted_txt)
-                                })
-                                v.on_click(Msg.ScanDevices)
-                            })
-
-                            v.row("dev-pills", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0 }, { mut v =>
-                                v.row("dp-mac", ui.Box { style: if !is_tv { st_dev_on } else { st_dev_off }, w: .Fill, h: .Hug, align: .Center, gap: 9.0 }, { mut v =>
-                                    draw_icon(mut v, "dpm-i", "laptopcomputer", 15.0, if !is_tv { c_crimson_hi() } else { c_sub() })
-                                    v.col("dpm-c", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }, { mut v =>
-                                        v.text("dpm-n", "This Mac", st_label)
-                                        v.text("dpm-s", "Play locally", if !is_tv { st_sel_sub } else { st_muted_txt })
-                                    })
-                                })
-                                v.on_click(Msg.SelectMac)
-
-                                for i in 0u64..st.devices.len() {
-                                    let d = st.devices[i]
-                                    let sel = d.ip == st.target_ip
-                                    let sub_lbl = if d.busy { "Currently playing" } else { "Ready" }
-                                    v.row("dp-tv-$i", ui.Box { style: if sel { st_dev_on } else { st_dev_off }, w: .Fill, h: .Hug, align: .Center, gap: 9.0 }, { mut v =>
-                                        draw_icon(mut v, "dpt-i-$i", "tv", 15.0, if sel { c_crimson_hi() } else { c_sub() })
-                                        v.col("dpt-c-$i", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }, { mut v =>
-                                            v.text("dpt-n-$i", d.name, st_label)
-                                            v.text("dpt-s-$i", sub_lbl, if d.busy { st_amber_txt } else { st_green_txt })
-                                        })
-                                    })
-                                    v.on_click(Msg.SelectTv { ip: d.ip.clone(), name: d.name.clone(), port: d.port, busy: d.busy, status: d.status.clone() })
-                                }
-                            })
-
-                            if is_tv && st.target_busy && !(st.cast_active && st.cast_device == st.target_name) {
-                                v.row("busy-note", ui.Box { style: st_warn_bar, w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 10.0 }, { mut v =>
-                                    let desc = if st.target_status.is_empty() { "${st.target_name} is currently in use." } else { "${st.target_name}: ${st.target_status}" }
-                                    v.text("bn-t", desc, st_amber_txt)
-                                    v.button_styled("bn-b", if st.allow_busy_tv { "Will switch TV" } else { "Play anyway" }, st_sm_btn, Msg.ToggleAllowBusy)
-                                })
-                            }
-                        })
-                    })
-
-                    if !st.toast_msg.is_empty() {
-                        v.row("toast", ui.Box { style: if st.toast_is_err { st_toast_err } else { st_toast_ok }, w: .Hug, h: .Hug, align: .Center, gap: 10.0 }, { mut v =>
-                            v.text("toast-t", st.toast_msg, st_btn_txt)
-                            draw_icon(mut v, "toast-x", "xmark", 11.0, c_muted())
-                        })
-                        v.on_click(Msg.DismissToast)
-                    }
-                })
-            } else if st.active_tab == 1u8 && st.library.is_empty() {
-                v.col("lib-empty-wrap", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, pad: ui.Insets.xy(24.0, 20.0), gap: 14.0 }, { mut v =>
-                    v.col("lib-empty", ui.Box { style: st_stage, w: .Fixed { pt: 540.0 }, h: .Hug, align: .Center, gap: 12.0 }, { mut v =>
-                        draw_icon(mut v, "le-i", "tray.full", 30.0, c_muted())
-                        v.text("le-t", "Nothing in your library yet", st_h2)
-                        v.text("le-s", "Movies, music, books, comics, and files you download appear here.", st_hero_sub)
-                        v.row("le-open", ui.Box { style: st_ghost_btn, w: .Hug, h: .Hug, align: .Center, gap: 7.0 }, { mut v =>
-                            draw_icon(mut v, "lo-i", "folder", 13.0, c_sub())
-                            v.text("lo-t", "Open Downloads Folder", st_btn_txt)
-                        })
-                        v.on_click(Msg.OpenDownloadsFolder)
-                    })
-                })
-            } else {
-                v.col("main-pane", ui.Box { w: .Fill, h: .Fill }, { mut v =>
-                    if st.active_tab == 0u8 {
-                        // Pinned quick-add bar above the scroll area (never clips or scrolls out of sight!)
-                        v.row("q-bar-wrap", ui.Box { w: .Fill, h: .Hug, justify: .Center, pad: ui.Insets { left: 28.0, top: 18.0, right: 28.0, bottom: 8.0 } }, { mut v =>
-                            v.row("q-bar", ui.Box { style: st_card, w: .Fill, max_w: 820.0, h: .Hug, align: .Center, gap: 10.0 }, { mut v =>
-                                v.text_field("q-in", "Paste another magnet link...", st.input_field, ui.FieldSpec {
-                                    w: .Fill, h: .Fixed { pt: 38.0 }, style: st_input,
-                                }, { move ch => Msg.FieldEdit { change: move ch } })
-                                v.on_key(ui.KeyIn.Enter, ui.Mods {}, Msg.WatchInput)
-                                v.row("q-go", ui.Box { style: st_cta, w: .Hug, h: .Fixed { pt: 38.0 }, align: .Center, gap: 7.0 }, { mut v =>
-                                    if is_busy {
-                                        ui.kit.spinner(mut v, "qg-sp", 13.0, c_white())
-                                    } else {
-                                        draw_icon(mut v, "qg-i", if is_tv { "tv" } else { "plus" }, 12.0, c_white())
-                                    }
-                                    v.text("qg-t", if is_tv { "Cast" } else { "Add" }, st_label)
-                                })
-                                v.on_click(Msg.WatchInput)
-                                v.button_styled("q-file", "Open File...", st_sm_btn, Msg.OpenFilePicker)
-                            })
-                        })
-                    }
-
-                v.scroll("main", ui.Box { style: st_scroll, w: .Fill, h: .Fill, justify: .Start, pad: ui.Insets { left: 28.0, top: if st.active_tab == 0u8 { 8.0 } else { 22.0 }, right: 28.0, bottom: 24.0 }, gap: 14.0 }, { mut v =>
-                    if st.active_tab == 0u8 {
-                        v.row("q-center", ui.Box { w: .Fill, h: .Hug, justify: .Center }, { mut v =>
-                            v.col("q-wrap", ui.Box { w: .Fill, max_w: 820.0, h: .Hug, gap: 14.0 }, { mut v =>
-
-                                for i in 0u64..st.transfers.len() {
-                                    let t = st.transfers[i]
-                                    let done = t.state == "seeding" || t.progress_pct >= 99.9
-                                    let resolving = t.state == "resolving" || t.content_kind == "resolving"
-                                    let pct = if t.progress_pct < 0.0 { 0.0 } else if t.progress_pct > 100.0 { 100.0 } else { t.progress_pct }
-                                    let badge = kind_badge_text(t.content_kind, t.format_label, t.file_count)
-                                    let status_txt = if t.paused {
-                                        "Paused · ${torr_app.ipc.format_f64_1(pct)}%"
-                                    } else if done {
-                                        "${kind_done_verb(t.content_kind)} · ${torr_app.ipc.fmt_size(t.total_bytes)}"
-                                    } else if resolving {
-                                        "Finding peers..."
-                                    } else if t.download_bps > 0u64 {
-                                        let eta_s = fmt_eta(t.eta_secs)
-                                        if eta_s.is_empty() {
-                                            "${torr_app.ipc.format_f64_1(pct)}% · ${torr_app.ipc.fmt_speed(t.download_bps)} · ${torr_app.ipc.fmt_size(t.total_bytes)}"
-                                        } else {
-                                            "${torr_app.ipc.format_f64_1(pct)}% · ${torr_app.ipc.fmt_speed(t.download_bps)} · $eta_s"
-                                        }
-                                    } else {
-                                        "Connecting · ${torr_app.ipc.format_f64_1(pct)}%"
-                                    }
-
-                                    v.col("mv-${t.info_hash}", ui.Box { style: st_card, w: .Fill, h: .Hug, gap: 12.0 }, { mut v =>
-                                        v.row("mv-h", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 12.0 }, { mut v =>
-                                            v.row("mv-hl", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0 }, { mut v =>
-                                                draw_icon(mut v, "mv-ic", kind_icon_name(t.content_kind), 15.0, if done { c_green() } else { c_crimson_hi() })
-                                                v.text("mv-n", t.name, st_h2)
-                                                if !badge.is_empty() {
-                                                    v.row("mv-bdg-p", ui.Box { style: st_badge_pill, w: .Hug, h: .Hug, align: .Center }, { mut v =>
-                                                        v.text("mv-bdg", badge, st_badge_txt)
-                                                    })
-                                                }
-                                            })
-                                            v.text("mv-st", status_txt, if done { st_green_txt } else { st_sub_txt })
-                                        })
-
-                                        draw_fluid_progress(mut v, "mv-prog", pct, done)
-
-                                        v.row("mv-act", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }, { mut v =>
-                                            v.row("mv-bl", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }, { mut v =>
-                                                if !resolving {
-                                                    if t.content_kind == "video" {
-                                                        let play_lbl = if is_tv { "Cast to ${st.target_name}" } else { "Watch Now" }
-                                                        v.button_styled("mv-p", play_lbl, st_sm_red, Msg.WatchTransfer { hash: t.info_hash.clone(), content_kind: t.content_kind.clone() })
-                                                    } else if t.content_kind == "audio" {
-                                                        let play_lbl = if is_tv { "Cast to ${st.target_name}" } else { "Listen" }
-                                                        v.button_styled("mv-p", play_lbl, st_sm_red, Msg.WatchTransfer { hash: t.info_hash.clone(), content_kind: t.content_kind.clone() })
-                                                    } else if t.content_kind == "book" && done {
-                                                        v.button_styled("mv-p", "Read", st_sm_red, Msg.WatchTransfer { hash: t.info_hash.clone(), content_kind: t.content_kind.clone() })
-                                                    } else if t.content_kind == "comic" && done && (t.format_label == "CBZ" || t.format_label == "CBR" || t.format_label == "CB7") {
-                                                        v.button_styled("mv-p", "Read", st_sm_red, Msg.WatchTransfer { hash: t.info_hash.clone(), content_kind: t.content_kind.clone() })
-                                                    }
-                                                    if !t.output_folder.is_empty() {
-                                                        let is_primary_folder = (t.content_kind == "files") || (t.content_kind == "comic" && !(done && (t.format_label == "CBZ" || t.format_label == "CBR" || t.format_label == "CB7"))) || (t.content_kind == "book" && !done)
-                                                        let flbl = if is_primary_folder { "Open Folder" } else { "Folder" }
-                                                        let fstyle = if is_primary_folder && done { st_sm_red } else { st_sm_btn }
-                                                        v.button_styled("mv-fd", flbl, fstyle, Msg.OpenTransferFolder { path: t.output_folder.clone() })
-                                                    }
-                                                }
-                                                v.button_styled("mv-ps", if t.paused { "Resume" } else { "Pause" }, st_sm_btn, Msg.TogglePause { hash: t.info_hash.clone(), paused: t.paused })
-                                            })
-                                            v.row("mv-br", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }, { mut v =>
-                                                if st.confirm_remove == t.info_hash {
-                                                    v.button_styled("mv-rk", "Keep Files", st_sm_btn, Msg.ConfirmRemove { hash: t.info_hash.clone(), delete_files: false })
-                                                    v.button_styled("mv-rd", "Delete Files", st_sm_red, Msg.ConfirmRemove { hash: t.info_hash.clone(), delete_files: true })
-                                                    v.button_styled("mv-rc", "Cancel", st_sm_btn, Msg.CancelRemove)
-                                                } else {
-                                                    v.button_styled("mv-rm", "Remove", st_sm_btn, Msg.AskRemove { hash: t.info_hash.clone() })
-                                                }
-                                            })
-                                        })
-                                    })
-                                }
-                            })
-                        })
-                    } else {
-                        v.row("lib-center", ui.Box { w: .Fill, h: .Hug, justify: .Center }, { mut v =>
-                            v.col("lib-wrap", ui.Box { w: .Fill, max_w: 820.0, h: .Hug, gap: 14.0 }, { mut v =>
-                                v.row("lib-top", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }, { mut v =>
-                                    v.text("lib-h", "Your Library", st_h2)
-                                    v.row("lib-open", ui.Box { style: st_ghost_btn, w: .Hug, h: .Hug, align: .Center, gap: 7.0 }, { mut v =>
-                                        draw_icon(mut v, "lo-i", "folder", 13.0, c_sub())
-                                        v.text("lo-t", "Open Folder", st_btn_txt)
-                                    })
-                                    v.on_click(Msg.OpenDownloadsFolder)
-                                })
-                                for i in 0u64..st.library.len() {
-                                    let item = st.library[i]
-                                    let badge = kind_badge_text(item.content_kind, item.format_label, item.file_count)
-                                    let meta_line = if badge.is_empty() {
-                                        torr_app.ipc.fmt_size(item.total_bytes)
-                                    } else {
-                                        "${torr_app.ipc.fmt_size(item.total_bytes)} · $badge"
-                                    }
-                                    let act_lbl = if item.content_kind == "video" {
-                                        if is_tv { "Cast" } else { "Watch" }
-                                    } else if item.content_kind == "audio" {
-                                        if is_tv { "Cast" } else { "Listen" }
-                                    } else if item.content_kind == "book" {
-                                        "Read"
-                                    } else if item.content_kind == "comic" && !item.main_file.is_empty() {
-                                        "Read"
-                                    } else {
-                                        "Open Folder"
-                                    }
-                                    v.row("li-$i", ui.Box { style: st_card, w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 12.0 }, { mut v =>
-                                        v.row("li-l", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 12.0 }, { mut v =>
-                                            draw_icon(mut v, "li-ic", kind_icon_name(item.content_kind), 16.0, c_crimson_hi())
-                                            v.col("li-c", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }, { mut v =>
-                                                v.text("li-n", item.name, st_h2)
-                                                v.text("li-s", meta_line, st_muted_txt)
-                                            })
-                                        })
-                                        v.row("li-r", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }, { mut v =>
-                                            if act_lbl != "Open Folder" && !item.dir.is_empty() {
-                                                v.button_styled("li-fd", "Folder", st_sm_btn, Msg.OpenTransferFolder { path: item.dir.clone() })
-                                            }
-                                            v.button_styled("li-w", act_lbl, st_sm_red, Msg.WatchLibrary { hash: item.info_hash.clone(), file_path: item.main_file.clone(), dir_path: item.dir.clone(), content_kind: item.content_kind.clone() })
-                                        })
-                                    })
-                                }
-                            })
-                        })
-                    }
-
-                    if !st.toast_msg.is_empty() {
-                        v.row("toast-c", ui.Box { w: .Fill, h: .Hug, justify: .Center }, { mut v =>
-                            v.row("toast", ui.Box { style: if st.toast_is_err { st_toast_err } else { st_toast_ok }, w: .Hug, h: .Hug, align: .Center, gap: 10.0 }, { mut v =>
-                                v.text("toast-t", st.toast_msg, st_btn_txt)
-                                draw_icon(mut v, "toast-x", "xmark", 11.0, c_muted())
-                            })
-                            v.on_click(Msg.DismissToast)
-                        })
-                    }
-                })
-                })
-            }
-
-            // ---- NOW CASTING REMOTE + GPU DRAGGABLE TIMELINE SCRUBBER ----
-            if st.cast_active {
-                v.rect("rem-sep", ui.Box { style: st_line, w: .Fill, h: .Fixed { pt: 1.0 } })
-                v.col("rem-dock", ui.Box { style: st_remote, w: .Fill, h: .Hug, gap: 8.0 }, { mut v =>
-                    if st.cast_duration > 1.0 {
-                        let vp_w = v.vp().w
-                        let raw_w = vp_w - 170.0
-                        let scrub_w = if raw_w > 180.0 { raw_w } else { 180.0 }
-                        v.row("rem-scrub-row", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 12.0 }, { mut v =>
-                            v.text("rem-t0", torr_app.ipc.fmt_clock(st.cast_time), st_mono_time)
-                            ui.kit.slider(
-                                mut v,
-                                "rem-slider",
-                                "Seek playback",
-                                st.cast_time.to_f32(),
-                                ui.kit.SliderSpec { min: 0.0, max: st.cast_duration.to_f32(), step: 1.0, width: scrub_w, disabled: false },
-                                .Dark,
-                                { s => Msg.CastScrub { secs: s } },
-                            )
-                            v.text("rem-t1", torr_app.ipc.fmt_clock(st.cast_duration), st_mono_time)
-                        })
-                    }
-                    v.row("rem-bar", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 12.0 }, { mut v =>
-                        v.row("rem-l", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0 }, { mut v =>
-                            draw_icon(mut v, "rem-ic", "tv.fill", 15.0, c_crimson_hi())
-                            v.col("rem-info", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }, { mut v =>
-                                v.text("rem-t", st.cast_title, st_label)
-                                let state_lbl = if st.cast_state == "PAUSED" { "Paused" } else if st.cast_state == "BUFFERING" { "Buffering" } else if st.cast_state == "PLAYING" { "Playing" } else { st.cast_state }
-                                let sub_line = if st.cast_state == "BUFFERING" && st.cast_time < 1.0 {
-                                    "${st.cast_device} · Buffering..."
-                                } else if st.cast_duration > 0.0 {
-                                    "${st.cast_device} · $state_lbl"
-                                } else {
-                                    "${st.cast_device} · $state_lbl · ${torr_app.ipc.fmt_clock(st.cast_time)}"
-                                }
-                                v.text("rem-s", sub_line, st_muted_txt)
-                            })
-                        })
-                        v.row("rem-r", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 8.0 }, { mut v =>
-                            let seek_back = if st.cast_time > 30.0 { st.cast_time - 30.0 } else { 0.0 }
-                            let seek_fwd = st.cast_time + 30.0
-                            let paused = st.cast_state == "PAUSED"
-                            v.button_styled("rb-bk", "-30s", st_sm_btn, Msg.CastControl { action: "seek", val: seek_back })
-                            v.button_styled("rb-pp", if paused { "Play" } else { "Pause" }, st_sm_btn, Msg.CastControl { action: if paused { "resume" } else { "pause" }, val: 0.0 })
-                            v.button_styled("rb-fw", "+30s", st_sm_btn, Msg.CastControl { action: "seek", val: seek_fwd })
-                            if st.cast_sub_count > 0u64 {
-                                v.button_styled("rb-cc", if st.cast_active_sub > 0u64 { "CC On" } else { "CC" }, st_sm_btn, Msg.CastSubtitleToggle)
-                            }
-                            v.button_styled("rb-stop", "Stop", st_sm_red, Msg.CastControl { action: "stop", val: 0.0 })
-                        })
-                    })
-                })
-            }
-        })
-
-        // ---- FLOATING MACOS FROSTED GLASS OUTPUT PICKER POPOVER (Zero layout shift!) ----
-        if st.show_output_menu {
-            let scrim_st = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(ui.Color.from_rgb(0x000000u32, 0.18)) })
-            let pop_st = v.style(ui.Style {
-                overlay: true, blocks_input: true, frost: 0.88,
-                bg: .Some(c_popover()), border: .Some(c_border_hi()), border_w: 1.0,
-                radius: 14.0, corners: .Squircle, pad: ui.Insets.all(14.0),
-                shadow_blur: 24.0, shadow_dy: 10.0, shadow_alpha: 0.48,
-                fade_enter: true, fade_exit: true, enter_dy: -6.0,
-                animate: true, transition: quick_t,
-            })
-            v.stack("tv-popover-layer", ui.Box { style: scrim_st, w: .Fill, h: .Fill }, { mut v =>
-                v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseOutputMenu)
-                v.rect("tv-scrim", ui.Box { w: .Fill, h: .Fill })
-                v.on_click(Msg.CloseOutputMenu)
-                v.decorative()
-
-                v.col("tv-pop-pos", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 16.0, top: 56.0, right: 20.0, bottom: 16.0 } }, { mut v =>
-                    v.row("tv-pop-row", ui.Box { w: .Fill, h: .Hug, justify: .End }, { mut v =>
-                        v.col("tv-pop-panel", ui.Box { style: pop_st, w: .Fixed { pt: 316.0 }, h: .Hug, gap: 8.0 }, { mut v =>
-                            v.row("tp-hdr", ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween }, { mut v =>
-                                v.text("tp-t", "PLAY ON", st_muted_txt)
-                                v.row("tp-ref", ui.Box { w: .Hug, h: .Hug, align: .Center, gap: 5.0 }, { mut v =>
-                                    if st.scanning_tvs {
-                                        ui.kit.spinner(mut v, "tp-sp", 11.0, c_sub())
-                                    } else {
-                                        draw_icon(mut v, "tp-ri", "arrow.clockwise", 11.0, c_sub())
-                                    }
-                                    v.text("tp-rt", if st.scanning_tvs { "Scanning" } else { "Refresh" }, st_muted_txt)
-                                })
-                                v.on_click(Msg.ScanDevices)
-                            })
-
-                            v.row("tp-mac", ui.Box { style: if !is_tv { st_dev_on } else { st_dev_off }, w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 8.0 }, { mut v =>
-                                v.row("tp-ml", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 9.0 }, { mut v =>
-                                    draw_icon(mut v, "tp-mi", "laptopcomputer", 14.0, if !is_tv { c_crimson_hi() } else { c_sub() })
-                                    v.col("tp-mc", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }, { mut v =>
-                                        v.text("tp-mn", "This Mac", st_label)
-                                        v.text("tp-ms", "Local player (IINA / VLC)", if !is_tv { st_sel_sub } else { st_muted_txt })
-                                    })
-                                })
-                                if !is_tv { draw_icon(mut v, "tp-mck", "checkmark", 12.0, c_crimson_hi()) }
-                            })
-                            v.on_click(Msg.SelectMac)
-
-                            for i in 0u64..st.devices.len() {
-                                let d = st.devices[i]
-                                let sel = d.ip == st.target_ip
-                                let is_our_tv = st.cast_active && d.ip == st.cast_device_ip
-                                let sub_lbl = if is_our_tv {
-                                    if st.cast_state == "PAUSED" { "Paused here" } else { "Playing here" }
-                                } else if d.busy {
-                                    if d.status.is_empty() { "In use" } else { trunc_label(d.status, 28u64) }
-                                } else {
-                                    "Ready"
-                                }
-                                let sub_st = if is_our_tv { st_sel_sub } else if d.busy { st_amber_txt } else { st_green_txt }
-                                v.row("tp-tv-$i", ui.Box { style: if sel { st_dev_on } else { st_dev_off }, w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 8.0 }, { mut v =>
-                                    v.row("tp-tl-$i", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 9.0 }, { mut v =>
-                                        draw_icon(mut v, "tp-ti-$i", "tv", 14.0, if sel { c_crimson_hi() } else { c_sub() })
-                                        v.col("tp-tc-$i", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }, { mut v =>
-                                            v.text("tp-tn-$i", d.name, st_label)
-                                            v.text("tp-ts-$i", sub_lbl, sub_st)
-                                        })
-                                    })
-                                    if sel {
-                                        draw_icon(mut v, "tp-ck-$i", "checkmark", 12.0, c_crimson_hi())
-                                    } else {
-                                        v.rect("tp-dot-$i", ui.Box { style: if d.busy && !is_our_tv { st_dot_amber } else { st_dot_green }, w: .Fixed { pt: 6.0 }, h: .Fixed { pt: 6.0 } })
-                                    }
-                                })
-                                v.on_click(Msg.SelectTv { ip: d.ip.clone(), name: d.name.clone(), port: d.port, busy: d.busy, status: d.status.clone() })
-                            }
-
-                            if is_tv && st.target_busy && !(st.cast_active && st.cast_device == st.target_name) {
-                                v.row("tp-busy", ui.Box { style: st_warn_bar, w: .Fill, h: .Hug, align: .Center, justify: .SpaceBetween, gap: 8.0 }, { mut v =>
-                                    v.text("tp-bt", "${st.target_name} is busy", st_amber_txt)
-                                    v.button_styled("tp-bb", if st.allow_busy_tv { "Will switch" } else { "Play anyway" }, st_sm_btn, Msg.ToggleAllowBusy)
-                                })
-                            }
-                        })
-                    })
-                })
-            })
-        }
-    })
-}
-
-// ============================================================================
-// Entrypoint (Zero-Blocking Main Loop + 2 Dedicated Background Threads)
-// ============================================================================
-
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Process } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Dns, std.sys.Clock, std.sys.Process } {
     provide { std.tasks.PoolTasks, std.os.Libc, torr_app.ipc.IpcBridge, torr_app.ipc.MacUiBridge, ui.WindowHost } {
     let home = torr_app.ipc.home_dir()
+    let cwd = torr_app.ipc.current_working_dir()
+    let args = std.os.args()
+    let startup_sources: Vec<str> = []
+    let saw_dashdash = false
+    for i in 0u64..args.len() {
+        let a = args[i]
+        if !saw_dashdash && a == "--" {
+            saw_dashdash = true
+            continue
+        }
+        if !a.is_empty() {
+            startup_sources.push(torr_app.ipc.resolve_cli_source(a, home.clone(), cwd.clone()))
+        }
+    }
+
+    let gui_dir = torr_app.ipc.gui_runtime_dir()
+    if gui_dir.is_empty() {
+        std.sys.Stdio.eprintln("bloodtorrent-gui: could not create private runtime directory (set XDG_RUNTIME_DIR or HOME)")
+        return 1u8
+    }
+    let queue_dir = torr_app.ipc.gui_queue_dir(gui_dir.clone())
+    if !torr_app.ipc.ensure_private_dir(queue_dir.clone()) {
+        std.sys.Stdio.eprintln("bloodtorrent-gui: could not create private queue directory")
+        return 1u8
+    }
+    let lock_path = torr_app.ipc.gui_lock_path(gui_dir)
+    let lock_fd = torr_app.ipc.acquire_gui_lock(lock_path)
+    if lock_fd == -2i32 {
+        for i in 0u64..startup_sources.len() {
+            let _ = torr_app.ipc.enqueue_source(queue_dir.clone(), i, startup_sources[i].clone())
+        }
+        return 0u8
+    }
+    if lock_fd < 0i32 {
+        std.sys.Stdio.eprintln("bloodtorrent-gui: could not acquire instance lock")
+        return 1u8
+    }
+    defer torr_app.ipc.close_fd(lock_fd)
+
     let sock = torr_app.ipc.default_sock_path()
     let (wake_r, wake_w) = torr_app.ipc.open_wake_pipe()
     defer torr_app.ipc.close_wake_pipe(wake_r, wake_w)
+
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    let exe = try { std.sys.Process.self_path()? } catch { _ => "" }
+    let exe_dir = if !exe.is_empty() { try { std.path.parent(exe)? } catch { _ => "" } } else { "" }
+    if !exe_dir.is_empty() {
+        let fdir = "$exe_dir/assets/fonts"
+        let _ = r.font(ui.FACE_USER, "$fdir/Inter-Regular.ttf")
+        let _ = r.font(ui.FACE_USER + 1u8, "$fdir/Inter-Medium.ttf")
+        let _ = r.font(ui.FACE_USER + 2u8, "$fdir/Inter-MediumPlus.ttf")
+        let _ = r.font(ui.FACE_USER + 3u8, "$fdir/Inter-SemiBold.ttf")
+        let _ = r.font(ui.FACE_USER + 4u8, "$fdir/JetBrainsMono-Regular.ttf")
+    }
+
+    let title: str = if std.os.linux() { "bloodtorrent" } else { "BloodTorrent" }
+    let initial_w: f32 = if std.os.linux() { 912.0 } else { 980.0 }
+    let spec = ui.app.WindowSpec {
+        kind: ui.app.WindowKind.Standard {
+            initial_size: ui.app.Size { w: initial_w, h: 620.0 },
+            min: .Some(ui.app.Size { w: 760.0, h: 480.0 }),
+            toolbar: ui.app.Toolbar.Unified { sidebar_w: 0.0 },
+        },
+        theme: ui.tokens.Theme.Dark,
+    }
+
+    r.sh.clear()
+    r.sh.window_with(ui.app.MAIN, title, spec)
+    if wake_r >= 0i32 {
+        r.sh.fd(wake_r, Msg.WorkerReady)
+    }
+    r.sh.every("ui-tick", std.time.millis(1000i64), Msg.UiTick)
+    r.reconcile_windows()
+    if !r.is_open(ui.app.MAIN) {
+        return 2u8
+    }
 
     let events = std.sync.Shared.new_mutex<Vec<WorkerEvent>>([])
     defer std.sync.Shared.release_mutex(move events)
     let stop_flag = std.sync.Shared.new_atomic<bool>(false)
     defer std.sync.Shared.release_atomic(move stop_flag)
+    let picker_pid = std.sync.Shared.new_atomic<i32>(0i32)
+    defer std.sync.Shared.release_atomic(move picker_pid)
+    let fetch_pid = std.sync.Shared.new_atomic<i32>(0i32)
+    defer std.sync.Shared.release_atomic(move fetch_pid)
 
     let job_ch = std.sync.Channel.unbounded<WorkerJob>()
     defer std.sync.Channel.release(move job_ch)
     let job_tx = job_ch.sink()
     defer std.sync.Sink.release(move job_tx)
 
+    let picker_ch = std.sync.Channel.unbounded<PickerJob>()
+    defer std.sync.Channel.release(move picker_ch)
+    let picker_tx = picker_ch.sink()
+    defer std.sync.Sink.release(move picker_tx)
+
     let st = AppState {
         sock_path: sock.clone(),
         daemon_online: false,
+        had_first_sync: false,
         download_dir: "",
         active_tab: 0u8,
+        show_add: false,
+        row_menu: "",
         input_field: ui.TextField {},
         show_output_menu: false,
         scanning_tvs: true,
+        picking_file: false,
         user_picked_output: false,
         target_ip: "",
-        target_name: "This Mac",
+        target_name: "This computer",
         target_port: 0u64,
         target_busy: false,
         target_status: "",
@@ -1839,105 +1508,126 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Clock,
         toast_msg: "",
         toast_is_err: false,
         toast_ticks: 0u64,
+        dl_scroll_id: ui.Id.none(),
+        lib_scroll_id: ui.Id.none(),
     }
 
-    // Queue immediate async startup hydration BEFORE window even draws frame 1!
     let _ = job_tx.try_send(WorkerJob.Startup)
+    for i in 0u64..startup_sources.len() {
+        let _ = job_tx.try_send(WorkerJob.LaunchSource {
+            source: startup_sources[i].clone(),
+            target_ip: "",
+            target_name: "This computer",
+            target_port: 0u64,
+        })
+    }
 
     let exit_code: u8 = 0u8
     job_ch.with_receiver { job_rx =>
-        scope {
-            let action_t = fork {
-                let s = sock.clone()
-                let h = home.clone()
-                let rx = job_rx.share()
-                let ev = events.share()
-                defer std.sync.Receiver.release(move rx)
-                defer std.sync.Shared.release_mutex(move ev)
-                run_action_worker(s, h, rx, ev, wake_w)
-            }
-            let poller_t = fork {
-                let s = sock.clone()
-                let ev = events.share()
-                let sf = stop_flag.share()
-                defer std.sync.Shared.release_mutex(move ev)
-                defer std.sync.Shared.release_atomic(move sf)
-                run_live_poller(s, ev, sf, wake_w)
-            }
-
-            let r = ui.app.Runner.open<ui.app.Main, Msg>()
-            defer r.close()
-            let opened = false
-            let clean = true
-            defer { if !clean { r.abort_turn() } }
-
-            let spec = ui.app.WindowSpec {
-                kind: ui.app.WindowKind.Standard {
-                    initial_size: ui.app.Size { w: 980.0, h: 620.0 },
-                    min: .Some(ui.app.Size { w: 760.0, h: 480.0 }),
-                    toolbar: ui.app.Toolbar.Unified { sidebar_w: 0.0 },
-                },
-                theme: ui.tokens.Theme.Dark,
-            }
-
-            while !r.should_exit() {
-                clean = false
-                r.sh.clear()
-                r.sh.window_with(ui.app.MAIN, "BloodTorrent", spec)
-                if wake_r >= 0i32 {
-                    r.sh.fd(wake_r, Msg.WorkerReady)
+        picker_ch.with_receiver { picker_rx =>
+            scope {
+                let action_t = fork {
+                    let s = sock.clone()
+                    let h = home.clone()
+                    let rx = job_rx.share()
+                    let sf = stop_flag.share()
+                    let fp = fetch_pid.share()
+                    let ev = events.share()
+                    defer std.sync.Receiver.release(move rx)
+                    defer std.sync.Shared.release_atomic(move sf)
+                    defer std.sync.Shared.release_atomic(move fp)
+                    defer std.sync.Shared.release_mutex(move ev)
+                    run_action_worker(s, h, rx, sf, fp, ev, wake_w)
                 }
-                r.sh.every("ui-tick", std.time.millis(1000i64), Msg.UiTick)
-                if st.pending_seek_secs.is_some() {
-                    r.sh.every("seek-deb", std.time.millis(140i64), Msg.SeekDebounce)
+                let picker_t = fork {
+                    let rx = picker_rx.share()
+                    let sf = stop_flag.share()
+                    let pp = picker_pid.share()
+                    let ev = events.share()
+                    defer std.sync.Receiver.release(move rx)
+                    defer std.sync.Shared.release_atomic(move sf)
+                    defer std.sync.Shared.release_atomic(move pp)
+                    defer std.sync.Shared.release_mutex(move ev)
+                    run_picker_worker(rx, sf, pp, ev, wake_w)
                 }
-                r.reconcile_windows()
-                if !opened {
-                    if !r.is_open(ui.app.MAIN) { clean = true; exit_code = 2u8; break }
-                    opened = true
+                let poller_t = fork {
+                    let s = sock.clone()
+                    let qd = queue_dir.clone()
+                    let ev = events.share()
+                    let sf = stop_flag.share()
+                    defer std.sync.Shared.release_mutex(move ev)
+                    defer std.sync.Shared.release_atomic(move sf)
+                    run_live_poller(s, qd, ev, sf, wake_w)
                 }
-                let pump = r.begin_pre_shell()
-                loop {
-                    match move pump {
-                        .Done => {
-                            if r.is_post_route() { break }
-                            if r.check_quit_after_step() { clean = true; break }
-                            let qp = r.maybe_queue_quit()
-                            if !(qp is .Done) {
-                                pump = move qp
-                                continue
+
+                let clean = true
+                defer { if !clean { r.abort_turn() } }
+
+                while !r.should_exit() {
+                    clean = false
+                    r.sh.clear()
+                    r.sh.window_with(ui.app.MAIN, title, spec)
+                    if wake_r >= 0i32 {
+                        r.sh.fd(wake_r, Msg.WorkerReady)
+                    }
+                    r.sh.every("ui-tick", std.time.millis(1000i64), Msg.UiTick)
+                    if st.pending_seek_secs.is_some() {
+                        r.sh.every("seek-deb", std.time.millis(140i64), Msg.SeekDebounce)
+                    }
+                    r.reconcile_windows()
+                    let pump = r.begin_pre_shell()
+                    loop {
+                        match move pump {
+                            .Done => {
+                                if r.is_post_route() { break }
+                                if r.check_quit_after_step() { clean = true; break }
+                                let qp = r.maybe_queue_quit()
+                                if !(qp is .Done) {
+                                    pump = move qp
+                                    continue
+                                }
+                                r.reconcile_wakes()
+                                r.begin_post_route()
+                                pump = r.poll_and_begin_route()
                             }
-                            r.reconcile_wakes()
-                            r.begin_post_route()
-                            pump = r.poll_and_begin_route()
-                        }
-                        .Draw { slot } => {
-                            let leased = r.take_slot(slot)
-                            if move leased is .Some(lw) {
-                                defer r.restore_slot(slot, move lw)
-                                draw_app(st, mut lw.session.scene.draft)
+                            .Draw { slot } => {
+                                let leased = r.take_slot(slot)
+                                if move leased is .Some(lw) {
+                                    defer r.restore_slot(slot, move lw)
+                                    let dl_sy = lw.session.scene.scroll_of(st.dl_scroll_id)
+                                    let lib_sy = lw.session.scene.scroll_of(st.lib_scroll_id)
+                                    draw_app(mut st, mut lw.session.scene.draft, dl_sy, lib_sy)
+                                }
+                                pump = r.after_draw()
                             }
-                            pump = r.after_draw()
-                        }
-                        .On { slot, msg } => {
-                            let sink = r.begin_on_any(slot)
-                            handle_msg(mut st, move msg, job_tx, events, wake_r)
-                            pump = r.end_on_any(slot, move sink)
-                        }
-                        .ShellChange { .. } => {
-                            pump = .Done
+                            .On { slot, msg } => {
+                                let host = r.window_handle(ui.app.MAIN)
+                                let sink = r.begin_on_any(slot)
+                                handle_msg(mut st, move msg, job_tx, picker_tx, events, wake_r, host)
+                                pump = r.end_on_any(slot, move sink)
+                            }
+                            .ShellChange { .. } => {
+                                pump = .Done
+                            }
                         }
                     }
+                    clean = true
+                    if r.should_exit() { break }
                 }
-                clean = true
-                if r.should_exit() { break }
-            }
 
-            stop_flag.with { a => a.store(true, std.sync.Ordering.Release) }
-            let _ = job_tx.try_send(WorkerJob.Shutdown)
-            job_tx.close()
-            std.tasks.Task.join_ok(move action_t)
-            std.tasks.Task.join_ok(move poller_t)
+                stop_flag.with { a => a.store(true, std.sync.Ordering.Release) }
+                let pp = picker_pid.with { a => a.load(std.sync.Ordering.Acquire) }
+                if pp > 0i32 { torr_app.ipc.terminate_pgroup(pp) }
+                let fp = fetch_pid.with { a => a.load(std.sync.Ordering.Acquire) }
+                if fp > 0i32 { torr_app.ipc.terminate_pgroup(fp) }
+                let _ = job_tx.try_send(WorkerJob.Shutdown)
+                job_tx.close()
+                let _ = picker_tx.try_send(PickerJob.Shutdown)
+                picker_tx.close()
+                std.tasks.Task.join_ok(move picker_t)
+                std.tasks.Task.join_ok(move action_t)
+                std.tasks.Task.join_ok(move poller_t)
+            }
         }
     }
     exit_code

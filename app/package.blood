@@ -2,12 +2,18 @@ Package {
     name: "torr_app"
     entry: "torr_app.main"
     deps: [
-        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
-        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
     ]
     ffi: Ffi {
         symbols: [
             "unix_connect",
+            "ensure_private_dir",
+            "gui_instance_lock",
+            "write_queue_item",
+            "get_cwd",
+            "net_if_exists",
+            "terminate_pgroup",
             "pick_media_file",
             "wake_pipe_open",
             "wake_pipe_signal",

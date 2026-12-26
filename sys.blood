@@ -45,11 +45,99 @@ pub shareable extern service OsExt {
     fn unix_connect(path: [u8]) -> i32 = "unix_connect"
     fn cast_kill_pgroup(pid: i32) = "cast_kill_pgroup"
     fn cast_pid_alive(pid: i32) -> i32 = "cast_pid_alive"
+    fn secure_private_dir(path: [u8]) -> i32 = "secure_private_dir"
+    fn sock_bind_to_device(fd: i32, name: [u8]) -> i32 = "sock_bind_to_device"
+    fn tcp_connect_device(ip: u32, port: u16, name: [u8]) -> i32 = "tcp_connect_device"
+    fn sock_peer_ipv4(fd: i32) -> u32 = "sock_peer_ipv4"
 }
 
 /// Default owner-only Unix domain socket path (`~/.local/state/torr/torr.sock`, zero open TCP ports!).
 pub fn default_sock_path(home_dir: str) -> str {
-    if home_dir.is_empty() { "/tmp/torr.sock" } else { "$home_dir/.local/state/torr/torr.sock" }
+    if home_dir.is_empty() { "" } else { "$home_dir/.local/state/torr/torr.sock" }
+}
+
+pub fn make_private_dir(path: str) -> bool needs { OsExt } {
+    let raw: [u8] = path
+    OsExt.secure_private_dir(raw) == 0i32
+}
+
+pub fn valid_interface_name(name: str) -> bool {
+    let raw: [u8] = name
+    if raw.len() == 0u64 || raw.len() >= 16u64 {
+        return false
+    }
+    if name == "." || name == ".." {
+        return false
+    }
+    for i in 0u64..raw.len() {
+        let b = raw[i]
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+            || (b >= '0' && b <= '9') || b == '_' || b == '-' || b == '.'
+        if !ok {
+            return false
+        }
+    }
+    true
+}
+
+pub fn apply_bind_interface(raw_fd: i32, bind_interface: Option<str>) -> bool needs { OsExt } {
+    match bind_interface {
+        .Some(name) => {
+            let n = name.clone()
+            if !valid_interface_name(n) {
+                return false
+            }
+            let raw: [u8] = n
+            OsExt.sock_bind_to_device(raw_fd, raw) == 0i32
+        },
+        .None => true,
+    }
+}
+
+pub fn validate_bind_interface(bind_interface: Option<str>) -> bool needs { std.sys.Net, OsExt } {
+    match bind_interface {
+        .Some(name) => {
+            let n = name.clone()
+            if !valid_interface_name(n) {
+                return false
+            }
+            let fd_opt: Option<std.os.Fd> = try {
+                Option<std.os.Fd>.Some(std.sys.Net.socket(.V4, .Datagram)?)
+            } catch {
+                _ => Option<std.os.Fd>.None,
+            }
+            let .Some(fd) = fd_opt else { return false }
+            let ok = apply_bind_interface(fd.borrow().raw_fd(), .Some(n))
+            std.sys.Net.close_quiet(move fd)
+            ok
+        },
+        .None => true,
+    }
+}
+
+pub fn tcp_connect_start(addr: std.sys.SocketAddr, bind_interface: Option<str>) -> Option<std.os.Fd> needs { OsExt } {
+    let (ip_bits, port) = match addr {
+        .V4 { ip, port } => (std.sys.Ipv4Addr.bits(ip), port),
+        _ => (0u32, 0u16),
+    }
+    if port == 0u16 {
+        return .None
+    }
+    let ifname = match bind_interface {
+        .Some(name) => {
+            if !valid_interface_name(name) {
+                return .None
+            }
+            name.clone()
+        },
+        .None => "",
+    }
+    let raw_name: [u8] = ifname
+    let raw_fd = OsExt.tcp_connect_device(ip_bits, port, raw_name)
+    if raw_fd < 0i32 {
+        return .None
+    }
+    .Some(std.os.from_raw(raw_fd))
 }
 
 pub fn unix_listen_path(path: str) -> i32 needs { OsExt } {
@@ -108,7 +196,16 @@ pub fn cpu_secs() -> f64 needs { OsExt } {
 pub fn peak_rss_bytes() -> u64 needs { OsExt } {
     let ru = Rusage {}
     let _ = OsExt.getrusage(0i32, mut ru)
-    if ru.ru_maxrss > 0i64 { ru.ru_maxrss.to_u64() } else { 0u64 }
+    if ru.ru_maxrss > 0i64 {
+        let raw = ru.ru_maxrss.to_u64()
+        if std.os.linux() { raw * 1024u64 } else { raw }
+    } else {
+        0u64
+    }
+}
+
+pub fn system_opener() -> str {
+    if std.os.macos() { "/usr/bin/open" } else { "xdg-open" }
 }
 
 /// Truncate or extend an open file descriptor to `length` bytes.
@@ -132,7 +229,9 @@ pub fn tune_tcp_socket(raw_fd: i32, rcvbuf: i32, sndbuf: i32) needs { std.os.Lib
 
 /// Hint macOS kernel sequential read-ahead on an open file descriptor (`F_RDAHEAD = 45`).
 pub fn enable_rdahead(raw_fd: i32) needs { std.os.Libc } {
-    let _ = try { std.os.Libc.fcntl(raw_fd, 45i32, 1i32)?; 0i32 } catch { _ => 0i32 }
+    if std.os.macos() {
+        let _ = try { std.os.Libc.fcntl(raw_fd, 45i32, 1i32)?; 0i32 } catch { _ => 0i32 }
+    }
 }
 
 /// 20-byte BitTorrent SHA-1 info hash.
@@ -271,7 +370,7 @@ pub fn parse_ipv4(s: str) -> Option<u32> {
     let acc: u32 = 0u32
     for i in 0u64..4u64 {
         let p = parts[i]
-        if p.is_empty() || p.len() > 3u64 {
+        if p.is_empty() || p.len() > 3u64 || (p.len() > 1u64 && p.byte(0u64) == '0') {
             return .None
         }
         let v = try { std.num.parse_u64(p)? } catch { _ => return .None }
@@ -319,6 +418,61 @@ pub fn parse_host_port(s: str, default_port: u16) -> Option<HostPort> {
     .Some(HostPort { host, port: p.to_u16() })
 }
 
+pub fn url_text_safe(s: str) -> bool {
+    let raw: [u8] = s
+    if raw.len() == 0u64 || raw.len() > 4096u64 {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < raw.len() {
+        let b = raw[i]
+        if b <= 32u8 || b == 127u8 {
+            return false
+        }
+        if b == '%' && i + 2u64 < raw.len() {
+            let hi = hex_val(raw[i + 1u64])
+            let lo = hex_val(raw[i + 2u64])
+            if hi >= 0i32 && lo >= 0i32 {
+                let d = ((hi << 4i32) | lo).to_u8()
+                if d <= 32u8 || d == 127u8 {
+                    return false
+                }
+                i += 3u64
+                continue
+            }
+        }
+        i += 1u64
+    }
+    true
+}
+
+pub fn is_public_ipv4(ip: u32) -> bool {
+    let a = (ip >> 24u32) & 255u32
+    let b = (ip >> 16u32) & 255u32
+    if a == 0u32 || a == 10u32 || a == 127u32 {
+        return false
+    }
+    if a == 100u32 && b >= 64u32 && b <= 127u32 {
+        return false
+    }
+    if a == 169u32 && b == 254u32 {
+        return false
+    }
+    if a == 172u32 && b >= 16u32 && b <= 31u32 {
+        return false
+    }
+    if a == 192u32 && b == 168u32 {
+        return false
+    }
+    if a == 198u32 && (b == 18u32 || b == 19u32) {
+        return false
+    }
+    if a >= 224u32 {
+        return false
+    }
+    true
+}
+
 /// Parsed URL (`scheme://host[:port][/path[?query]]`).
 pub struct ParsedUrl {
     pub scheme: str
@@ -328,7 +482,10 @@ pub struct ParsedUrl {
 }
 
 pub fn parse_url(raw: str) -> Option<ParsedUrl> {
-    let s = raw.trim()
+    if !url_text_safe(raw) {
+        return .None
+    }
+    let s = raw
     let sep = try { s.find("://")? } catch { _ => return .None }
     let scheme = ascii_lower(s[0..sep].clone())
     let rest = s[(sep + 3u64)..s.len()]

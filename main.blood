@@ -8,22 +8,15 @@ namespace torr
 pub fn http_api_call(api_bind: str, method: str, path: str, json_body: Option<str>) -> Option<(u16, str)> needs { std.sys.Env, std.sys.Net, std.os.Libc, torr.sys.OsExt } {
     let home = std.sys.Env.var("HOME") ?? ""
     let sock_path = torr.sys.default_sock_path(home)
-    let raw_unix = torr.sys.unix_connect_path(sock_path)
-    let fd_opt: Option<std.os.Fd> = if raw_unix >= 0i32 {
-        Option<std.os.Fd>.Some(std.os.from_raw(raw_unix))
-    } else {
-        let hp = torr.sys.parse_host_port(api_bind, 7878u16) ?? torr.sys.HostPort { host: "127.0.0.1", port: 7878u16 }
-        let ip = torr.sys.parse_ipv4(hp.host) ?? 2130706433u32
-        let addr = std.sys.SocketAddr.v4(std.sys.Ipv4Addr.from_bits(ip), hp.port)
-        try {
-            Option<std.os.Fd>.Some(std.sys.Net.connect(addr, .Some(std.os.Timespec { sec: 3i64, nsec: 0i64 }))?)
-        } catch {
-            _ => Option<std.os.Fd>.None,
-        }
+    if sock_path.is_empty() {
+        return .None
     }
-    let .Some(fd) = fd_opt else { return .None }
+    let raw_unix = torr.sys.unix_connect_path(sock_path)
+    if raw_unix < 0i32 {
+        return .None
+    }
+    let fd = std.os.from_raw(raw_unix)
     defer std.sys.Net.close_quiet(move fd)
-    torr.sys.tune_tcp_socket(fd.borrow().raw_fd(), 65536i32, 65536i32)
 
     let body_str = json_body ?? ""
     let req = std.bytes.Bytes.with_capacity(256u64 + body_str.len())
@@ -217,7 +210,12 @@ priv fn spawn_background_daemon(config_path: str, log_path: str, enable_http: bo
 }
 
 /// Ensure the local `torr` daemon is running (zero-port Unix socket mode by default!).
-priv fn ensure_daemon(config_path: str, cfg: torr.config.Config) -> bool needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Net, std.sys.Clock, std.os.Libc, torr.sys.OsExt } {
+priv fn ensure_daemon(config_path: str, cfg: torr.config.Config) -> bool needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Clock, std.os.Libc, torr.sys.OsExt } {
+    if !torr.sys.validate_bind_interface(cfg.bind_interface) {
+        let bi = cfg.bind_interface ?? ""
+        std.sys.Stdio.eprintln("bind_interface '$bi' is not available; refusing to start")
+        return false
+    }
     if probe_daemon_health(cfg.api_bind).is_some() {
         return true
     }
@@ -309,6 +307,11 @@ priv fn print_pretty_list(body: str) needs { std.sys.Stdio } {
 priv fn print_pretty_devices(body: str) needs { std.sys.Stdio } {
     let raw: [u8] = body
     let c = std.json.Cursor.new(raw)
+    let err_msg = try { c.field("error")?.as_str()? } catch { _ => "" }
+    if !err_msg.is_empty() {
+        let _ = try { std.sys.Stdio.write_out("$err_msg\n")?; true } catch { _ => false }
+        return
+    }
     let arr_opt: Option<std.json.Cursor> = try { Option<std.json.Cursor>.Some(c.field("devices")?) } catch { _ => Option<std.json.Cursor>.None }
     let .Some(arr) = arr_opt else {
         let _ = try { std.sys.Stdio.write_out("$body\n")?; true } catch { _ => false }
@@ -389,7 +392,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty,
             }
             if !target.is_empty() {
                 let cmd = std.sys.Command {
-                    program: "/usr/bin/open", args: ["-a", target], cwd: "",
+                    program: torr.sys.system_opener(), args: ["-a", target], cwd: "",
                     stdout: std.sys.Stream.Null, stderr: std.sys.Stream.Null, timeout_ns: 0u64,
                 }
                 let _ = try { std.sys.Process.run_status(cmd)?; true } catch { _ => false }
@@ -420,6 +423,11 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty,
 
         // 1. bench-worker <source>
         if sub == "bench-worker" && idx + 1u64 < args.len() {
+            if !torr.sys.validate_bind_interface(cfg.bind_interface) {
+                let bi = cfg.bind_interface ?? ""
+                std.sys.Stdio.eprintln("bind_interface '$bi' is not available; refusing to start")
+                return 1u8
+            }
             let source = args[idx + 1u64]
             return try {
                 let json = torr.engine.run_bench_worker(cfg, source)?
@@ -495,6 +503,11 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty,
                 }
                 return 0u8
             }
+            if !torr.sys.validate_bind_interface(cfg.bind_interface) {
+                let bi = cfg.bind_interface ?? ""
+                std.sys.Stdio.eprintln("bind_interface '$bi' is not available; refusing to start")
+                return 1u8
+            }
             if !fg && !loopback {
                 if probe_daemon_health(cfg.api_bind) is .Some((url, pid, up)) {
                     if as_json {
@@ -557,6 +570,10 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty,
                 let k = args[idx + 2u64]
                 let v = args[idx + 3u64]
                 torr.config.apply_kv(mut cfg, k, v)
+                if k == "bind_interface" && !torr.sys.validate_bind_interface(cfg.bind_interface) {
+                    std.sys.Stdio.eprintln("bind_interface is not available")
+                    return 1u8
+                }
                 let _ = try { std.sys.Fs.write_atomic(config_path, cfg.to_toml())?; true } catch { _ => false }
                 let body = "{\"$k\":\"$v\"}"
                 let _ = http_api_call(cfg.api_bind, "PATCH", "/api/v1/config", .Some(move body))

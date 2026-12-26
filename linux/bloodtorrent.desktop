@@ -1,0 +1,14 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=BloodTorrent
+GenericName=Torrent Client
+Comment=Stream and download torrents
+Exec=bloodtorrent-gui %U
+Icon=bloodtorrent
+Terminal=false
+StartupNotify=false
+StartupWMClass=bloodtorrent
+Categories=Network;FileTransfer;P2P;
+Keywords=torrent;magnet;download;stream;bittorrent;
+MimeType=application/x-bittorrent;x-scheme-handler/magnet;
