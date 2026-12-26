@@ -1,0 +1,14 @@
+Package {
+    name: "torr_app"
+    entry: "torr_app.main"
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: ["unix_connect", "pick_media_file"]
+        common: Link {
+            c_sources: ["unix_ipc.c"]
+        }
+    }
+}

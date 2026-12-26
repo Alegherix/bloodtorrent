@@ -1,0 +1,11 @@
+torr-blood
+torr-blood-*
+.blood/
+app/.blood/
+*.profraw
+*.profdata
+.DS_Store
+/torr
+/torr-gui
+/bloodtorrent
+/bloodtorrent-gui

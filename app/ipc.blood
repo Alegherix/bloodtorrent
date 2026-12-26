@@ -1,0 +1,262 @@
+/// BloodTorrent Desktop IPC & macOS Native Bridge (`app/ipc.blood`).
+/// Communicates exclusively over owner-only `~/.local/state/torr/torr.sock` (`0600`),
+/// plus macOS `NSOpenPanel` file picker and clipboard helpers.
+namespace torr_app.ipc
+
+@derive(abi.C)
+pub extern service NativeBridge {
+    fn unix_connect(path_bytes: [u8], path_len: u64) -> i32 = "unix_connect"
+    fn pick_media_file(mut out_buf: [u8], out_cap: u64) -> u64 = "pick_media_file"
+}
+
+pub fn format_f64_1(v: f64) -> str {
+    let neg = v < 0.0
+    let av = if neg { -v } else { v }
+    let scaled = (av * 10.0 + 0.5).to_u64()
+    let whole = scaled / 10u64
+    let frac = scaled % 10u64
+    if neg { "-$whole.$frac" } else { "$whole.$frac" }
+}
+
+pub fn format_f64_2(v: f64) -> str {
+    let neg = v < 0.0
+    let av = if neg { -v } else { v }
+    let scaled = (av * 100.0 + 0.5).to_u64()
+    let whole = scaled / 100u64
+    let frac = scaled % 100u64
+    let fs = if frac < 10u64 { "0$frac" } else { "$frac" }
+    if neg { "-$whole.$fs" } else { "$whole.$fs" }
+}
+
+pub fn fmt_size(b: u64) -> str {
+    if b >= 1073741824u64 {
+        "${format_f64_1(b.to_f64() / 1073741824.0)} GB"
+    } else if b >= 1048576u64 {
+        "${format_f64_1(b.to_f64() / 1048576.0)} MB"
+    } else if b >= 1024u64 {
+        "${b / 1024u64} KB"
+    } else {
+        "$b B"
+    }
+}
+
+pub fn fmt_speed(bps: u64) -> str {
+    if bps >= 1048576u64 {
+        "${format_f64_1(bps.to_f64() / 1048576.0)} MB/s"
+    } else if bps >= 1024u64 {
+        "${bps / 1024u64} KB/s"
+    } else {
+        "$bps B/s"
+    }
+}
+
+pub fn fmt_clock(secs: f64) -> str {
+    let s = if secs > 0.0 { secs.to_u64() } else { 0u64 }
+    let h = s / 3600u64
+    let m = (s % 3600u64) / 60u64
+    let rem = s % 60u64
+    let ms = if m < 10u64 { "0$m" } else { "$m" }
+    let rs = if rem < 10u64 { "0$rem" } else { "$rem" }
+    if h > 0u64 { "$h:$ms:$rs" } else { "$m:$rs" }
+}
+
+pub fn push_json_str(mut out: std.bytes.Bytes, s: str) {
+    out.push_byte('"')
+    let raw: [u8] = s
+    for i in 0u64..raw.len() {
+        let b = raw[i]
+        if b == '"' { out.push_str("\\\"") }
+        else if b == '\\' { out.push_str("\\\\") }
+        else if b == '\n' { out.push_str("\\n") }
+        else if b == '\r' { out.push_str("\\r") }
+        else if b == '\t' { out.push_str("\\t") }
+        else if b >= 32u8 { out.push_byte(b) }
+    }
+    out.push_byte('"')
+}
+
+pub fn home_dir() -> str needs { std.sys.Env } {
+    std.sys.Env.var("HOME") ?? ""
+}
+
+pub fn default_sock_path() -> str needs { std.sys.Env } {
+    let h = home_dir()
+    if h.is_empty() { "/tmp/torr.sock" } else { "$h/.local/state/torr/torr.sock" }
+}
+
+priv fn slice_to_str(s: [u8]) -> str {
+    let b = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0u64..s.len() { b.push_byte(s[i]) }
+    std.bytes.Bytes.into_str_lossy(move b)
+}
+
+priv fn find_header_end(buf: [u8]) -> Option<u64> {
+    if buf.len() < 4u64 { return .None }
+    for i in 0u64..(buf.len() - 3u64) {
+        if buf[i] == 13u8 && buf[i + 1u64] == 10u8 && buf[i + 2u64] == 13u8 && buf[i + 3u64] == 10u8 {
+            return .Some(i + 4u64)
+        }
+    }
+    .None
+}
+
+priv fn parse_content_length(hdr: str) -> Option<u64> {
+    let lines = hdr.split("\r\n")
+    for i in 0u64..lines.len() {
+        let ln = lines[i]
+        let raw: [u8] = ln
+        if raw.len() >= 15u64 {
+            let prefix = std.bytes.Bytes.with_capacity(15u64)
+            for k in 0u64..15u64 {
+                let b = raw[k]
+                prefix.push_byte(if b >= 'A' && b <= 'Z' { b + 32u8 } else { b })
+            }
+            if std.bytes.Bytes.into_str_lossy(move prefix) == "content-length:" {
+                let rest = ln[15..ln.len()].trim()
+                return try { Option<u64>.Some(std.num.parse_u64(rest)?) } catch { _ => Option<u64>.None }
+            }
+        }
+    }
+    .None
+}
+
+pub fn parse_error_msg(body: str, fallback: str) -> str {
+    let raw: [u8] = body
+    let m = try { std.json.Cursor.new(raw).field("error")?.field("message")?.as_str()? } catch { _ => "" }
+    if m.is_empty() { fallback } else { m }
+}
+
+pub fn call(sock_path: str, method: str, path: str, body: Option<str>) -> Option<(u16, str)> needs { std.sys.Net, std.os.Libc, NativeBridge } {
+    let pbytes: [u8] = sock_path
+    let raw_fd = NativeBridge.unix_connect(pbytes, pbytes.len())
+    if raw_fd < 0i32 { return .None }
+    let fd = std.os.from_raw(raw_fd)
+    defer std.sys.Net.close_quiet(move fd)
+
+    let req = std.bytes.Bytes.with_capacity(512u64)
+    req.push_str(method)
+    req.push_byte(' ')
+    req.push_str(path)
+    req.push_str(" HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n")
+    match body {
+        .Some(b) => {
+            let bb: [u8] = b
+            req.push_str("Content-Type: application/json\r\nContent-Length: ")
+            req.push_u64(bb.len())
+            req.push_str("\r\n\r\n")
+            req.push_str(b)
+        },
+        .None => req.push_str("\r\n"),
+    }
+    let req_raw: [u8] = req
+    let _ = try { std.sys.Net.send(fd, req_raw)?; true } catch { _ => return .None }
+
+    let resp = std.bytes.Bytes.with_capacity(8192u64)
+    let hdr_end_opt: Option<u64> = .None
+    let cl_opt: Option<u64> = .None
+    let reads: u64 = 0u64
+    while reads < 1024u64 {
+        reads += 1u64
+        let n = try { std.bytes.Bytes.read_from_borrowed_fd_upto(mut resp, fd.borrow(), 16384u64)? } catch { _ => 0u64 }
+        if n == 0u64 { break }
+        if hdr_end_opt.is_none() {
+            if find_header_end(resp) is .Some(he) {
+                hdr_end_opt = .Some(he)
+                let rr: [u8] = resp
+                cl_opt = parse_content_length(slice_to_str(rr[0..he]))
+            }
+        }
+        if hdr_end_opt is .Some(he) && cl_opt is .Some(cl) {
+            if resp.len() >= he + cl { break }
+        }
+        if resp.len() > 2_097_152u64 { break }
+    }
+    let .Some(he) = hdr_end_opt else { return .None }
+    let rr2: [u8] = resp
+    let hstr = slice_to_str(rr2[0..he])
+    let parts = hstr.split("\r\n")[0].split(" ")
+    let code: u16 = if parts.len() >= 2u64 {
+        (try { std.num.parse_u64(parts[1])? } catch { _ => 0u64 }).to_u16()
+    } else { 0u16 }
+    let bend = if cl_opt is .Some(cl) && he + cl <= rr2.len() { he + cl } else { rr2.len() }
+    .Some((code, slice_to_str(rr2[he..bend])))
+}
+
+pub fn spawn_daemon() -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let h = home_dir()
+    let cands: Vec<str> = []
+    if !h.is_empty() {
+        cands.push("$h/.local/bin/bloodtorrent")
+        cands.push("$h/.local/bin/torr")
+    }
+    cands.push("/Applications/BloodTorrent.app/Contents/MacOS/bloodtorrent-cli")
+    cands.push("/usr/local/bin/bloodtorrent")
+    cands.push("/opt/homebrew/bin/bloodtorrent")
+
+    let bin = ""
+    for i in 0u64..cands.len() {
+        if std.sys.Fs.exists(cands[i]) ?? false {
+            bin = cands[i].clone()
+            break
+        }
+    }
+    if bin.is_empty() { return false }
+    let cmd = std.sys.Command {
+        program: move bin,
+        args: ["daemon", "--json"],
+        cwd: "",
+        stdout: std.sys.Stream.Null,
+        stderr: std.sys.Stream.Null,
+        timeout_ns: 6_000_000_000u64,
+    }
+    try {
+        std.sys.Process.run_status(cmd)?.status is std.sys.Exit.Code(0u8)
+    } catch { _ => false }
+}
+
+pub fn read_clipboard() -> str needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: "/usr/bin/pbpaste",
+        args: [],
+        cwd: "",
+        stdout: std.sys.Stream.Capture,
+        stderr: std.sys.Stream.Null,
+        timeout_ns: 2_000_000_000u64,
+    }
+    try {
+        let out = std.sys.Process.run(cmd)?
+        let raw: [u8] = out.stdout
+        slice_to_str(raw).trim()
+    } catch { _ => "" }
+}
+
+pub fn open_path(path: str) needs { std.sys.Process } {
+    if path.is_empty() { return }
+    let cmd = std.sys.Command {
+        program: "/usr/bin/open",
+        args: [path.clone()],
+        cwd: "",
+        stdout: std.sys.Stream.Null,
+        stderr: std.sys.Stream.Null,
+        timeout_ns: 0u64,
+    }
+    let opts = std.sys.SpawnOptions {
+        stdin: std.sys.StdinMode.Null, stdout: std.sys.Stream.Null, stderr: std.sys.Stream.Null,
+        own_group: true, reset_sigpipe: true, detached: true,
+    }
+    if try { Option<std.sys.IoChild>.Some(std.sys.spawn_io(cmd, opts)?) } catch { _ => Option<std.sys.IoChild>.None } is .Some(ch) {
+        match std.sys.IoChild.detach(move ch) {
+            .Ok(_) => (),
+            .Err(e) => { let std.sys.IoDetachError { child: c2, error: _ } = move e; std.sys.IoChild.abort(move c2) },
+        }
+    }
+}
+
+pub fn pick_file() -> str needs { NativeBridge } {
+    let buf: Vec<u8> = Vec.with_capacity(4096u64)
+    for _ in 0u64..4096u64 { buf.push(0u8) }
+    let n = NativeBridge.pick_media_file(mut buf, 4096u64)
+    if n == 0u64 { return "" }
+    let raw: [u8] = buf
+    slice_to_str(raw[0..n])
+}

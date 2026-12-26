@@ -1,0 +1,163 @@
+/// Library catalog (`.torr-catalog.json`), daemon state directory (`.torr-state/`),
+/// and safe two-step pruning.
+namespace torr.catalog
+
+pub const CATALOG_FILE: str = ".torr-catalog.json"
+pub const STATE_DIR: str = ".torr-state"
+pub const BEACON_FILE: str = "daemon.json"
+pub const TOKEN_FILE: str = "api-token"
+
+pub struct CatalogEntry {
+    pub info_hash: str
+    pub name: str
+    pub dir: str
+    pub total_bytes: u64
+    pub downloaded_bytes: u64
+    pub completed: bool
+    pub added_at: str
+}
+
+/// Write daemon beacon `<download_dir>/.torr-state/daemon.json` so CLI commands find this daemon.
+pub fn write_beacon(download_dir: str, url: str, pid: u32, config_path: str, api_token: Option<str>) needs { std.sys.Fs } {
+    let sdir = std.path.join(download_dir, STATE_DIR)
+    let _ = try { std.sys.Fs.make_dir_all(sdir)?; true } catch { _ => false }
+    let path = std.path.join(sdir, BEACON_FILE)
+    let out = std.bytes.Bytes.with_capacity(256u64)
+    out.push_str("{\"url\":")
+    torr.sys.push_json_str(mut out, url)
+    out.push_str(",\"pid\":")
+    out.push_u64(pid.to_u64())
+    out.push_str(",\"config_path\":")
+    torr.sys.push_json_str(mut out, config_path)
+    out.push_str(",\"download_dir\":")
+    torr.sys.push_json_str(mut out, download_dir)
+    out.push_str(",\"api_token\":")
+    match api_token {
+        .Some(tok) => torr.sys.push_json_str(mut out, tok),
+        .None => out.push_str("null"),
+    }
+    out.push_byte('}')
+    let _ = try { std.sys.Fs.write_atomic(path, out)?; true } catch { _ => false }
+}
+
+pub fn remove_beacon(download_dir: str) needs { std.sys.Fs } {
+    let path = std.path.join(std.path.join(download_dir, STATE_DIR), BEACON_FILE)
+    let _ = try { std.sys.Fs.remove(path)?; true } catch { _ => false }
+}
+
+/// Scan `<download_dir>` for torrent folders `<slug>-<hash8>` and compute total size.
+pub fn scan_library(download_dir: str) -> Vec<CatalogEntry> needs { std.sys.Fs } {
+    let entries: Vec<CatalogEntry> = []
+    let items = try { std.sys.Fs.list(download_dir)? } catch { _ => return entries }
+    for i in 0u64..items.len() {
+        let name = items[i].name
+        if name.starts_with(".") {
+            continue
+        }
+        let full = std.path.join(download_dir, name)
+        let st = try { std.sys.Fs.lstat(full)? } catch { _ => continue }
+        if st.kind != .Dir {
+            continue
+        }
+        let sz = dir_total_bytes(full)
+        let ih = if name.len() >= 9u64 {
+            let tail = name[(name.len() - 8u64)..name.len()].clone()
+            tail
+        } else {
+            name.clone()
+        }
+        entries.push(CatalogEntry {
+            info_hash: move ih,
+            name: name.clone(),
+            dir: move full,
+            total_bytes: sz,
+            downloaded_bytes: sz,
+            completed: true,
+            added_at: "",
+        })
+    }
+    entries
+}
+
+priv fn dir_total_bytes(dir: str) -> u64 needs { std.sys.Fs } {
+    let items = try { std.sys.Fs.list(dir)? } catch { _ => return 0u64 }
+    let total: u64 = 0u64
+    for i in 0u64..items.len() {
+        let full = std.path.join(dir, items[i].name)
+        let st = try { std.sys.Fs.lstat(full)? } catch { _ => continue }
+        if st.kind == .File {
+            total += st.len
+        } else if st.kind == .Dir {
+            total += dir_total_bytes(full)
+        }
+    }
+    total
+}
+
+/// Compute a deterministic revision token over the library catalog for two-step safe pruning.
+pub fn catalog_revision(entries: [CatalogEntry]) -> str {
+    let buf = std.bytes.Bytes.with_capacity(256u64)
+    for i in 0u64..entries.len() {
+        buf.push_str(entries[i].info_hash)
+        buf.push_byte(':')
+        buf.push_u64(entries[i].total_bytes)
+        buf.push_byte('\n')
+    }
+    let h = std.crypto.sha1(buf)
+    let hex = std.enc.hex_str(h)
+    hex[0..16].clone()
+}
+
+/// Render catalog entries as JSON matching `/api/v1/catalog`.
+pub fn render_catalog_json(download_dir: str, entries: [CatalogEntry]) -> str {
+    let total: u64 = 0u64
+    for i in 0u64..entries.len() {
+        total += entries[i].downloaded_bytes
+    }
+    let rev = catalog_revision(entries)
+    let out = std.bytes.Bytes.with_capacity(1024u64)
+    out.push_str("{\"library\":")
+    torr.sys.push_json_str(mut out, download_dir)
+    out.push_str(",\"total_bytes\":")
+    out.push_u64(total)
+    out.push_str(",\"catalog_revision\":")
+    torr.sys.push_json_str(mut out, rev)
+    out.push_str(",\"entries\":[")
+    for i in 0u64..entries.len() {
+        if i > 0u64 { out.push_byte(',') }
+        out.push_str("{\"info_hash\":")
+        torr.sys.push_json_str(mut out, entries[i].info_hash)
+        out.push_str(",\"name\":")
+        torr.sys.push_json_str(mut out, entries[i].name)
+        out.push_str(",\"dir\":")
+        torr.sys.push_json_str(mut out, entries[i].dir)
+        out.push_str(",\"total_bytes\":")
+        out.push_u64(entries[i].total_bytes)
+        out.push_str(",\"downloaded_bytes\":")
+        out.push_u64(entries[i].downloaded_bytes)
+        out.push_str(",\"completed\":")
+        out.push_str(if entries[i].completed { "true" } else { "false" })
+        out.push_byte('}')
+    }
+    out.push_str("]}")
+    std.bytes.Bytes.into_str_lossy(move out)
+}
+
+/// Check whether `ffmpeg` is available on `$PATH` (or `/opt/homebrew/bin/ffmpeg`).
+pub fn find_program(name: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let path_env = std.sys.Env.var("PATH") ?? "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
+    let dirs = path_env.split(":")
+    for i in 0u64..dirs.len() {
+        let d = dirs[i].trim()
+        if d.is_empty() { continue }
+        let cand = std.path.join(d, name)
+        if (std.sys.Fs.exists(cand) ?? false) {
+            return .Some(move cand)
+        }
+    }
+    let hb = "/opt/homebrew/bin/$name"
+    if (std.sys.Fs.exists(hb) ?? false) {
+        return .Some(move hb)
+    }
+    .None
+}
